@@ -34,7 +34,7 @@
 
 <p align="center">由 <a href="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/about/creator/">刘朝 Zhao Liu (GitHub: liuzhao1225)</a> 创建的原项目 · <a href="https://x.com/liuzhao_666">X</a> · <a href="https://space.bilibili.com/1263732318">Bilibili</a></p>
 
-**本分支由 [amosnothing](https://github.com/amosnothing/codex-account-switcher) 维护，基于 [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher) 扩展，当前源码版本为 `1.0.0`。**
+**本项目 Fork 自 [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher)，原项目由刘朝 Zhao Liu（liuzhao1225）创建。本 Fork 由 [amosnothing](https://github.com/amosnothing/codex-account-switcher) 在原项目基础上继续开发与维护，增加自定义 API、本地路由和配置管理等功能。感谢原作者的开源贡献。当前源码版本为 `1.0.0`。**
 
 Codex Account Switcher 是一款免费开源的 macOS 与 Windows 原生多账号切换工具。通过浏览器登录保存你的个人、工作或授权客户账号后，即可在 macOS 菜单栏或 Windows 系统托盘中查看额度并安全切换。
 
