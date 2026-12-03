@@ -4,6 +4,78 @@ import Testing
 @testable import SwitcherCore
 
 struct RoutingConfigurationTests {
+    @Test func responsesRoutesKeepTheOfficialProviderAndRestoreItsEndpoint() async throws {
+        let fixture = try RoutingStoreFixture()
+        defer { fixture.clean() }
+        let original = Data("model_provider = \"openai\"\nopenai_base_url = \"https://old.example.test/v1\" # keep\n[features]\nplugins = false\n".utf8)
+        try original.write(to: fixture.config)
+        let first = try await fixture.add(name: "One", key: "one")
+        let second = try await fixture.add(name: "Two", key: "two")
+        try await fixture.store.beginRoutingConfiguration(targetID: first.id, port: 19031, token: "local", models: ["gpt-5.1-codex"])
+        let config = try String(contentsOf: fixture.config, encoding: .utf8)
+        #expect(config.contains("model_provider = \"openai\""))
+        #expect(config.contains("openai_base_url = \"http://127.0.0.1:19031/v1\""))
+        #expect(config.components(separatedBy: "openai_base_url =").count == 2)
+        #expect(!config.contains("[model_providers.switcher_"))
+        #expect(!config.contains("https://old.example.test"))
+        #expect(try await fixture.store.routingConfigurationState()?.usesOpenAIProvider == true)
+        let auth = try Data(contentsOf: fixture.auth)
+        try await fixture.store.setRoutingTarget(id: second.id, models: ["gpt-5.1-codex"])
+        #expect(try String(contentsOf: fixture.config, encoding: .utf8) == config)
+        #expect(try Data(contentsOf: fixture.auth) == auth)
+        try await fixture.store.restoreRoutingConfiguration()
+        #expect(try Data(contentsOf: fixture.config) == original)
+        // A new route must use the same provider namespace, even with a new internal UUID.
+        try await fixture.store.beginRoutingConfiguration(targetID: first.id, port: 19032, token: "next", models: ["gpt-5.1-codex"])
+        #expect(try String(contentsOf: fixture.config, encoding: .utf8).contains("model_provider = \"openai\""))
+        try await fixture.store.restoreRoutingConfiguration()
+    }
+
+    @Test(arguments: [false, true])
+    func legacyRandomProviderRoutesMigrateWithoutChangingTheirRestorationSnapshot(resume: Bool) async throws {
+        let fixture = try RoutingStoreFixture()
+        defer { fixture.clean() }
+        let original = Data("model_provider = \"openai\"\n".utf8)
+        try original.write(to: fixture.config)
+        let profile = try await fixture.add(name: "API", key: "real-key")
+        try await fixture.store.beginRoutingConfiguration(targetID: profile.id, port: 19033, token: "local", models: ["model"])
+        let state = try #require(try await fixture.store.routingConfigurationState())
+        let local = AccountProfile(id: state.providerID, displayName: "Local Routing", email: nil, accountID: nil,
+            createdAt: Date(), apiBaseURL: "http://127.0.0.1:19033/v1", modelID: "model")
+        let legacy = try ManualAPIConfiguration.config(original: original, profile: local, clearsModel: true,
+            modelCatalogPath: await fixture.store.routingModelCatalogURL.path) + Data("supports_websockets = false\n".utf8)
+        let stateURL = fixture.root.appending(path: "store/routing-state.json")
+        var object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: stateURL)) as? [String: Any])
+        object.removeValue(forKey: "usesOpenAIProvider")
+        object["installedConfig"] = legacy.base64EncodedString()
+        try JSONSerialization.data(withJSONObject: object).write(to: stateURL)
+        try legacy.write(to: fixture.config)
+        if resume { try await fixture.store.installSavedRoutingConfiguration(models: ["model"]) }
+        else { try await fixture.store.setRoutingTarget(id: profile.id, models: ["model"]) }
+        let migrated = try #require(try await fixture.store.routingConfigurationState())
+        #expect(migrated.usesOpenAIProvider == true)
+        #expect(migrated.providerID == state.providerID && migrated.token == state.token && migrated.port == state.port)
+        #expect(migrated.originalConfig == original && migrated.originalCredential == state.originalCredential)
+        #expect(String(decoding: migrated.installedConfig, as: UTF8.self).contains("model_provider = \"openai\""))
+        try await fixture.store.restoreRoutingConfiguration()
+        #expect(try Data(contentsOf: fixture.config) == original)
+    }
+
+    @Test func chatRoutesKeepTheirSeparateProviderAndWebSocketSetting() async throws {
+        let fixture = try RoutingStoreFixture()
+        defer { fixture.clean() }
+        let profile = try await fixture.add(name: "Chat", key: "real-key", format: .chatCompletions)
+        try await fixture.store.beginRoutingConfiguration(targetID: profile.id, port: 19034, token: "local", models: ["chat"])
+        let config = try String(contentsOf: fixture.config, encoding: .utf8)
+        #expect(config.contains("model_provider = \"switcher_"))
+        #expect(config.contains("supports_websockets = false"))
+        #expect(config.contains("web_search = \"disabled\""))
+        #expect(try await fixture.store.routingConfigurationState()?.usesOpenAIProvider == false)
+        try await fixture.store.setRoutingTarget(id: profile.id, models: ["chat"])
+        #expect(try String(contentsOf: fixture.config, encoding: .utf8) == config)
+        try await fixture.store.restoreRoutingConfiguration()
+    }
+
     @Test func modelCatalogReplacesTheEntirePickerAndRestoresTheOriginalCatalog() async throws {
         let fixture = try RoutingStoreFixture()
         defer { fixture.clean() }

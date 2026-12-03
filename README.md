@@ -45,6 +45,7 @@ On macOS, switching accounts, editing API configurations, and recovering a saved
 - **Your own API providers:** save a name, API URL, key, and optional note alongside browser-login accounts. On macOS, edit existing configurations without deleting and recreating them.
 - **Responses and Chat Completions routing on macOS:** connect Codex through a loopback-only router. Responses requests pass through; Chat Completions providers are adapted to Codex's request format, including streaming and tool calls.
 - **Automatic model discovery:** fetch the upstream model list when selecting a manual configuration, preserve its order, synchronize Codex's model picker on macOS, and use the first model as the default. No manual model ID entry is needed in the Mac editor.
+- **Continue existing OpenAI threads:** native Responses routes retain the `openai` provider identity, so compatible original threads can resume after the new connection configuration is loaded.
 - **No automatic Codex restart on macOS:** configuration changes and recovery never close or reopen Desktop. Matching model lists and API formats support hot switching for new routed requests.
 - **A clearer Mac account list:** a solid avatar, a “Current account” badge, a stronger border, and a tinted background identify the selected account. The persistent recovery notice above the list has been removed.
 - **Restore a saved Codex login:** return from a manual provider to previously saved browser credentials and configuration on macOS. Manual profiles remain saved for later use.
@@ -104,6 +105,31 @@ On Mac, the pencil action for a manual configuration opens the full editor for i
 Keys stay in private local `auth.json` files and never appear in account metadata or UI snapshots. Adding a configuration does not activate it. Before saving a new configuration and before each manual switch to it (including local routing), Switcher makes a fresh authenticated model-list request to check API connectivity and the authentication response. Failure, timeout, or cancellation prevents saving/switching and leaves Desktop open. This requires a model-list endpoint; it does not send a generation request or verify generation permissions or available credits. Switching updates both credentials and `config.toml`, temporarily overriding root provider, login method, credential storage, and default profile selectors while retaining other settings. Switching back restores the original configuration. API configurations do not poll ChatGPT usage/subscriptions or consume reset credits.
 
 Windows and legacy direct configurations use private `manual-config-state.json`. macOS routing uses `routing-state.json` and `routing-model-catalog.json`. When `config.toml` is edited while an API configuration is active, normal switching retains unrelated settings, comments, and user model changes, restoring only the overlaid login selectors and removing the temporary provider. Switching also accepts an already removed temporary provider. Conflicting provider or login-selector edits still stop switching to protect those changes. The Codex login recovery feature below can back up and replace the damaged configuration. Unsupported complex provider syntax fails explicitly without replacing the existing configuration. Existing terminal sessions and explicit command-line/environment overrides retain Codex's normal precedence.
+
+## Continue an existing OpenAI thread (macOS Responses)
+
+Manual **Responses** configurations retain Codex's built-in `openai` provider identity and
+connect to the local router through `openai_base_url`. Switching to a compatible API no
+longer assigns a random `switcher_*` provider to the connection. Existing thread files
+are neither rewritten nor copied.
+
+1. Select **Responses** for a provider that supports the original thread's model, Responses inputs, and tool calls.
+2. Activate the configuration. On first use, or after upgrading an older route, reopen Codex manually so it loads the new connection settings.
+3. Open the original OpenAI thread and continue chatting. Routed providers with identical model lists and formats still support hot switching.
+
+The router requests HTTP/SSE fallback when the built-in provider attempts a WebSocket
+handshake, allowing Codex to send full conversation input. Messages, assistant replies,
+and tool-call records are forwarded unchanged. This path was verified with Codex CLI
+`0.165.0` and local fixtures, including resuming the same thread ID after changing endpoints
+and checking its history. An already-running client may cache its old connection;
+provider continuity does not reload that client automatically, and Switcher never restarts it.
+
+Provider identity does not migrate upstream-owned state. Encrypted reasoning, compacted
+context, and response IDs stored only on the previous service still require compatibility
+at the new endpoint. History is never silently discarded to make a request succeed.
+Chat Completions conversion keeps its separate provider; threads created under an older
+`switcher_*` provider are not automatically rewritten. Older routing configurations migrate
+while retaining their original credential and configuration restoration snapshots.
 
 ## Mac recovery to a Codex login
 

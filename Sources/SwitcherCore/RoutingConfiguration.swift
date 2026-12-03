@@ -7,6 +7,8 @@ public struct RoutingConfigurationState: Codable, Sendable {
     public var targetID: UUID
     public var modelIDs: [String]?
     public var defaultModel: String?
+    /// Nil identifies older routes that used a generated custom provider.
+    public var usesOpenAIProvider: Bool?
     public var upstreamFormat: UpstreamAPIFormat?
     public let port: UInt16
     public let token: String

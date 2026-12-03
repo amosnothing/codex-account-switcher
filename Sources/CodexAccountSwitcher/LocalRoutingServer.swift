@@ -297,6 +297,13 @@ private final class RoutingExchange: NSObject, URLSessionDataDelegate, @unchecke
             respond(status: 400, body: "Invalid host.")
             return
         }
+        if request.method == "GET", request.path == "/v1/responses",
+           request.headers["upgrade"]?.lowercased() == "websocket" {
+            // The built-in OpenAI provider tries WebSockets first. 426 explicitly
+            // requests Codex's full-history HTTP/SSE fallback; do not proxy the handshake.
+            respond(status: 426, body: "Use HTTP POST for Responses requests.")
+            return
+        }
         let isModelList = request.method == "GET" && request.path == "/v1/models"
         let isResponse = request.method == "POST"
             && ["/v1/responses", "/v1/responses/compact"].contains(request.path)

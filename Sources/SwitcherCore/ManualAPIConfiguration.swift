@@ -100,7 +100,8 @@ public struct ManualAPIConfiguration: Sendable {
     }
 
     static func config(original: Data?, profile: AccountProfile, disablesWebSearch: Bool = false,
-                       clearsModel: Bool = false, modelCatalogPath: String? = nil) throws -> Data {
+                       clearsModel: Bool = false, modelCatalogPath: String? = nil,
+                       usesOpenAIProvider: Bool = false) throws -> Data {
         guard profile.upstreamAPIFormat != .chatCompletions else { throw ManualConfigurationError.requiresRouting }
         guard let baseURL = profile.apiBaseURL else { throw ManualConfigurationError.invalidInput }
         guard let text = String(data: original ?? Data(), encoding: .utf8) else {
@@ -128,6 +129,7 @@ public struct ManualAPIConfiguration: Sendable {
                         + (profile.modelID == nil && !clearsModel ? [] : ["model"])
                         + (disablesWebSearch ? ["web_search"] : [])
                         + (modelCatalogPath == nil ? [] : ["model_catalog_json"])
+                        + (usesOpenAIProvider ? ["openai_base_url"] : [])
                     if selectors.contains(key) {
                         let value = trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
                         guard
@@ -192,6 +194,17 @@ public struct ManualAPIConfiguration: Sendable {
         let modelLine =
             (try profile.modelID.map { "model = \(try literal($0))\n" } ?? "")
             + (disablesWebSearch ? "web_search = \"disabled\"\n" : "")
+        if usesOpenAIProvider {
+            // Keep official threads in the same provider namespace. Endpoint overrides
+            // belong at the root; redefining model_providers.openai is ignored by Codex.
+            return Data(
+                try """
+                \(try modelCatalogPath.map { "model_catalog_json = \(try literal($0))\n" } ?? "")\(modelLine)model_provider = "openai"
+                openai_base_url = \(literal(baseURL))
+                cli_auth_credentials_store = "file"
+                \(body.joined(separator: "\n"))
+                """.utf8)
+        }
         return Data(
             try """
             \(try modelCatalogPath.map { "model_catalog_json = \(try literal($0))\n" } ?? "")\(modelLine)model_provider = "\(provider)"
