@@ -127,9 +127,7 @@ struct MenuBarPopover: View {
                         updater.checkForUpdates()
                     }
                     .buttonStyle(.link)
-                    .disabled(
-                        (model.isMutating || model.isRoutingBusy) || model.isAddingAccount
-                            || updater.isInstalling)
+                    .disabled(model.isMutating || model.isRoutingBusy || model.isAddingAccount)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
