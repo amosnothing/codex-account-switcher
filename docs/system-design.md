@@ -73,6 +73,36 @@ Each accepted HTTP/1.1 request snapshots its upstream. The authenticated `/v1/mo
 
 On ordinary exit, direct files are restored before recording suspended routing mode. Restart keeps the endpoint and local credential stable; direct edits made while suspended are adopted as the new restoration baseline. Active external edits block restoration. Recovery writes are private and individually atomic, with rollback on failure; interrupted writes are recovered only when files match known original/installed values.
 
+### OpenAI thread continuity
+
+Native Responses routes use the built-in `openai` provider plus the root `openai_base_url`
+selector pointing at the local router. The generated UUID remains private recovery metadata
+and still names the custom provider for Chat Completions routes. Codex's built-in OpenAI
+provider cannot be replaced through `model_providers.openai`; the endpoint override is
+intentional. Provider-level metadata is not written into existing thread/session files.
+
+`RoutingConfigurationState.usesOpenAIProvider` is optional for backward compatibility.
+Missing values identify old routes; resume and target updates migrate native routes even
+when the model list and format have not changed. Original config/auth bytes, loopback port,
+and local token remain available for restoration. The same config builder handles initial
+activation, resume, and target changes. An existing `openai_base_url` is overlaid only in
+native routing and restored with the original configuration on exit.
+
+The built-in provider attempts WebSockets. After authenticating a loopback
+`GET /v1/responses` WebSocket upgrade, the router returns HTTP 426 without forwarding
+it upstream. Codex then uses HTTP/SSE with full conversation history. Upstream requests
+and messages remain native Responses payloads; no reasoning or tool history is dropped.
+The real-CLI regression uses two loopback endpoints and the generated AccountStore
+configuration, resumes the original thread ID, and inspects the second endpoint's input.
+No live credentials, remote inference, or user history is used.
+
+An existing Codex process may need a manual reload to read changed configuration. This
+change never closes/reopens Desktop. Compatible upstream-owned encrypted/compacted state
+is still an upstream requirement; old custom-provider threads and Chat Completions routes
+are not presented as automatically migrated OpenAI threads. See the
+[Codex configuration reference](https://developers.openai.com/codex/config-reference)
+and [Codex 0.165.0 transport fallback](https://github.com/openai/codex/blob/rust-v0.165.0/codex-rs/core/src/client.rs).
+
 ## 8. Mac Official Login Recovery
 
 Before leaving an active browser login for manual or routed credentials, AccountStore saves a private credential/configuration snapshot. Emergency recovery prefers the profile's latest matching saved credentials, falls back to the snapshot, privately backs up the replaced files, and restores credentials, baseline configuration, and registry identity with rollback on write failure. Manual profiles remain saved. The Mac UI leaves Desktop running, stops routing after successful restoration, and asks the user to restart Codex manually. It also offers a recovery button. Active manual identity/configuration failures and current-upstream 401/403 responses trigger recovery; obsolete in-flight upstream failures and local-token rejection do not. Direct network failures are not observed. Recovery requires a previously saved browser login and cannot renew revoked credentials.

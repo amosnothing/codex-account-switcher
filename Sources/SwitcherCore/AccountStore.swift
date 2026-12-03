@@ -861,16 +861,14 @@ public actor AccountStore: AccountStoring {
         let baseline = try routingRestorationBaseline(config: config, credential: credential)
         config = baseline.config
         credential = baseline.credential
-        let profile = AccountProfile(id: UUID(), displayName: "Local Routing", email: nil, accountID: nil,
-            createdAt: Date(), apiBaseURL: "http://127.0.0.1:\(port)/v1", modelID: models?.first)
-        let generated = try ManualAPIConfiguration.config(original: config, profile: profile,
-            disablesWebSearch: upstream.format == .chatCompletions, clearsModel: true,
-            modelCatalogPath: models == nil ? nil : routingModelCatalogURL.path) +
-            Data("supports_websockets = false\n".utf8)
+        let providerID = UUID()
+        let generated = try routedConfig(original: config, providerID: providerID,
+            port: port, models: models, format: upstream.format)
         let auth = try JSONSerialization.data(withJSONObject: ["auth_mode": "apikey", "OPENAI_API_KEY": token,
                                                               "switcher_routing": true], options: [.sortedKeys])
-        let state = RoutingConfigurationState(providerID: profile.id, targetID: targetID,
-            modelIDs: models, defaultModel: models?.first ?? defaultModel ?? upstream.model, upstreamFormat: upstream.format, port: port, token: token,
+        let state = RoutingConfigurationState(providerID: providerID, targetID: targetID,
+            modelIDs: models, defaultModel: models?.first ?? defaultModel ?? upstream.model,
+            usesOpenAIProvider: upstream.format == .responses, upstreamFormat: upstream.format, port: port, token: token,
             originalCredential: credential, originalConfig: config, installedCredential: auth, installedConfig: generated)
         try replaceRoutingFiles(config: generated, credential: auth, state: state,
             registry: baseline.registry, clearsManualConfiguration: baseline.registry != nil)
@@ -925,12 +923,9 @@ public actor AccountStore: AccountStoring {
         let upstream = try routingUpstreamCredential(id: state.targetID)
         state.defaultModel = state.modelIDs?.first ?? upstream.model ?? state.defaultModel
         state.upstreamFormat = upstream.format
-        let local = AccountProfile(id: state.providerID, displayName: "Local Routing", email: nil, accountID: nil,
-            createdAt: Date(), apiBaseURL: "http://127.0.0.1:\(state.port)/v1", modelID: state.modelIDs?.first)
-        state.installedConfig = try ManualAPIConfiguration.config(original: state.originalConfig, profile: local,
-            disablesWebSearch: upstream.format == .chatCompletions, clearsModel: true,
-            modelCatalogPath: state.modelIDs == nil ? nil : routingModelCatalogURL.path)
-            + Data("supports_websockets = false\n".utf8)
+        state.usesOpenAIProvider = upstream.format == .responses
+        state.installedConfig = try routedConfig(original: state.originalConfig, providerID: state.providerID,
+            port: state.port, models: state.modelIDs, format: upstream.format)
         try replaceRoutingFiles(config: state.installedConfig, credential: state.installedCredential, state: state,
             registry: baseline.registry, clearsManualConfiguration: baseline.registry != nil)
     }
@@ -948,15 +943,24 @@ public actor AccountStore: AccountStoring {
         state.targetID = id
         state.defaultModel = state.modelIDs?.first ?? defaultModel ?? upstream.model
         state.upstreamFormat = upstream.format
-        if previousFormat != upstream.format || catalogChanged {
-            let local = AccountProfile(id: state.providerID, displayName: "Local Routing", email: nil, accountID: nil,
-                createdAt: Date(), apiBaseURL: "http://127.0.0.1:\(state.port)/v1", modelID: state.modelIDs?.first)
-            state.installedConfig = try ManualAPIConfiguration.config(original: state.originalConfig, profile: local,
-                disablesWebSearch: upstream.format == .chatCompletions, clearsModel: true,
-                modelCatalogPath: state.modelIDs == nil ? nil : routingModelCatalogURL.path)
-                + Data("supports_websockets = false\n".utf8)
+        let providerChanged = upstream.format == .responses && state.usesOpenAIProvider != true
+        if previousFormat != upstream.format || catalogChanged || providerChanged {
+            state.usesOpenAIProvider = upstream.format == .responses
+            state.installedConfig = try routedConfig(original: state.originalConfig, providerID: state.providerID,
+                port: state.port, models: state.modelIDs, format: upstream.format)
             try replaceRoutingFiles(config: state.installedConfig, credential: state.installedCredential, state: state)
         } else { try writeJSON(state, to: routingStateURL) }
+    }
+
+    private func routedConfig(original: Data?, providerID: UUID, port: UInt16,
+                              models: [String]?, format: UpstreamAPIFormat) throws -> Data {
+        let local = AccountProfile(id: providerID, displayName: "Local Routing", email: nil, accountID: nil,
+            createdAt: Date(), apiBaseURL: "http://127.0.0.1:\(port)/v1", modelID: models?.first)
+        let config = try ManualAPIConfiguration.config(original: original, profile: local,
+            disablesWebSearch: format == .chatCompletions, clearsModel: true,
+            modelCatalogPath: models == nil ? nil : routingModelCatalogURL.path,
+            usesOpenAIProvider: format == .responses)
+        return format == .responses ? config : config + Data("supports_websockets = false\n".utf8)
     }
 
     public func restoreRoutingConfiguration(preserveMode: Bool = false) throws {

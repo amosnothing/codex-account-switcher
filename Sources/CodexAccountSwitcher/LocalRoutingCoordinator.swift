@@ -51,7 +51,8 @@ final class LocalRoutingCoordinator {
                 throw ManualConfigurationError.staleConfiguration
             }
             _ = try RoutedModelCatalog.data(models: models)
-            if state.suspended || state.modelIDs != models {
+            if state.suspended || state.modelIDs != models
+                || (savedUpstream.format == .responses && state.usesOpenAIProvider != true) {
                 requiresManualRestart = true
             }
             let upstream = RoutingTarget(baseURL: savedUpstream.baseURL, key: savedUpstream.key,
