@@ -6,6 +6,52 @@ import Testing
 
 @MainActor
 struct ManualConnectionSelectionTests {
+    @Test(arguments: [nil, "close", "open"] as [String?])
+    func browserAccountSelectionRestartsAroundCredentialReplacement(failure: String?) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "browser-selection-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "active")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let auth = home.appending(path: "auth.json")
+        let originalAuth = Data(#"{"tokens":{"account_id":"original"}}"#.utf8)
+        let targetAuth = Data(#"{"tokens":{"account_id":"target"}}"#.utf8)
+        try originalAuth.write(to: auth)
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        let original = try #require(try await store.syncActiveCredential().accounts.first)
+        let target = AccountProfile(id: UUID(), displayName: "Target", email: nil,
+                                    accountID: "target", createdAt: Date())
+        let targetHome = try await store.createProfileDirectory(id: target.id)
+        try targetAuth.write(to: targetHome.appending(path: "auth.json"))
+        try await store.addProfile(target)
+        let desktop = SelectionDesktop(authURL: auth, failure: failure)
+        let model = AppModel(
+            store: store, codex: SelectionClient(),
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity(), restartDesktop: false),
+            desktop: desktop)
+        await model.start()
+
+        // Selecting the current login or an unknown ID must not interrupt Desktop.
+        await model.switchAccount(to: original.id)
+        await model.switchAccount(to: UUID())
+        #expect(await desktop.calls.isEmpty)
+
+        await model.switchAccount(to: target.id)
+        #expect(await desktop.calls == (failure == "close" ? ["close"] : ["close", "open"]))
+        #expect(await desktop.credentialsAtClose == [originalAuth])
+        #expect(await desktop.credentialsAtOpen == (failure == "close" ? [] : [targetAuth]))
+        let expectedID = failure == "close" ? original.id : target.id
+        #expect(model.activeAccountID == expectedID)
+        #expect(try await store.loadRegistry().activeAccountID == expectedID)
+        #expect(try Data(contentsOf: auth) == (failure == "close" ? originalAuth : targetAuth))
+        #expect((model.visibleError != nil) == (failure != nil))
+        if failure == "open" {
+            #expect(model.visibleError?.message.contains(SwitchStage.reopenDesktop.rawValue) == true)
+        }
+        #expect(!model.isRoutingBusy && !model.isMutating)
+        model.stopBackgroundUsageRefresh()
+        await model.waitForWeeklyUsageRefresh()
+    }
+
     @Test(arguments: [ManualConnectionMode.routing, .direct], [true, false])
     func editsAreStagedAndSelectingAppliesAndRestarts(mode: ManualConnectionMode, compatibility: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "selection-modes-\(UUID())")
@@ -259,13 +305,27 @@ struct ManualConnectionSelectionTests {
 private actor SelectionDesktop: DesktopControlling {
     private(set) var calls: [String] = []
     private(set) var configurationsAtClose: [Data] = []
+    private(set) var credentialsAtClose: [Data] = []
+    private(set) var credentialsAtOpen: [Data] = []
     let configURL: URL?
-    init(configURL: URL? = nil) { self.configURL = configURL }
+    let authURL: URL?
+    let failure: String?
+    init(configURL: URL? = nil, authURL: URL? = nil, failure: String? = nil) {
+        self.configURL = configURL
+        self.authURL = authURL
+        self.failure = failure
+    }
     func closeDesktop() async throws {
         calls.append("close")
         if let configURL { configurationsAtClose.append(try Data(contentsOf: configURL)) }
+        if let authURL { credentialsAtClose.append(try Data(contentsOf: authURL)) }
+        if failure == "close" { throw CodexClientError.identityUnavailable }
     }
-    func reopenDesktop() async throws { calls.append("open") }
+    func reopenDesktop() async throws {
+        calls.append("open")
+        if let authURL { credentialsAtOpen.append(try Data(contentsOf: authURL)) }
+        if failure == "open" { throw CodexClientError.identityUnavailable }
+    }
 }
 
 private struct SelectionModels: ModelListFetching {

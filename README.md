@@ -34,7 +34,7 @@
 
 <p align="center">Original project by <a href="https://liuzhao1225.github.io/codex-account-switcher/about/creator/">Zhao Liu (GitHub: liuzhao1225)</a> · <a href="https://x.com/liuzhao_666">X</a> · <a href="https://space.bilibili.com/1263732318">Bilibili</a></p>
 
-**This project was forked from [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher), originally created by Zhao Liu (liuzhao1225). [amosnothing](https://github.com/amosnothing/codex-account-switcher) independently develops and maintains this fork, adding custom API providers, local routing, and configuration management. Thanks to the original author for making the project open source. The current source version is `1.0.0`.**
+**This project was forked from [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher), originally created by Zhao Liu (liuzhao1225). [amosnothing](https://github.com/amosnothing/codex-account-switcher) independently develops and maintains this fork, adding custom API providers, local routing, and configuration management. Thanks to the original author for making the project open source. The current source version is `1.0.1`.**
 
 Codex Account Switcher is a free, open-source native app for managing multiple authorized Codex accounts on macOS and Windows. Add personal, work, or client accounts through browser sign-in once, then switch accounts from the macOS menu bar or Windows system tray.
 
@@ -46,7 +46,7 @@ On macOS, adding or editing a manual configuration only saves it. Selecting a ma
 - **Responses and Chat Completions routing on macOS:** connect Codex through a loopback-only router. Responses requests pass through; Chat Completions providers are adapted to Codex's request format, including streaming and tool calls.
 - **Automatic model discovery:** fetch the upstream model list when selecting a manual configuration, preserve its order, synchronize Codex's model picker on macOS, and use the first model as the default. No manual model ID entry is needed in the Mac editor.
 - **Continue existing OpenAI threads:** native Responses routes retain the `openai` provider identity, so compatible original threads can resume after the new connection configuration is loaded.
-- **Save separately from applying:** editing never restarts Codex. Selecting a manual configuration, or returning from one to a browser login, applies settings and restarts Codex. Quitting offers to restore a saved login and restart, quit only, or cancel.
+- **Save separately from applying:** editing never restarts Codex. Switching browser logins or selecting a manual configuration applies settings and restarts Codex. Selecting the current browser login again does not restart it. Quitting offers to restore a saved login and restart, quit only, or cancel.
 - **A clearer Mac account list:** a solid avatar, a “Current account” badge, a stronger border, and a tinted background identify the selected account. The persistent recovery notice above the list has been removed.
 - **Restore a saved Codex login:** return from a manual provider to previously saved browser credentials and configuration on macOS. Manual profiles remain saved for later use.
 - **An independent update channel:** both clients and release scripts target this fork's repository rather than upstream. Publishing signed updates requires the setup described in [Platform releases](docs/platform-releases.md#fork-update-channel-100).
@@ -74,11 +74,11 @@ The provider must expose a compatible model-list endpoint. A successful model-li
 
 ## Download
 
-This fork has not published installation packages yet. Build from source using the [development instructions](#development). Future signed packages and SHA-256 checksums will be listed on this fork's [Releases page](https://github.com/amosnothing/codex-account-switcher/releases); `1.0.0` currently identifies the source version.
+Download the macOS ARM64 ZIP and SHA-256 checksum from this fork's [Releases page](https://github.com/amosnothing/codex-account-switcher/releases). Quit the previous Switcher before replacing the App. These manual builds are locally signed and not notarized; automatic updates are not enabled. Windows and Intel Mac packages are not provided. You can also build from source using the [development instructions](#development).
 
 | Platform | Requirements | Download and install |
 | --- | --- | --- |
-| macOS | macOS 14+, Apple Silicon (arm64) | Build locally; when published, open the DMG and drag the app to Applications |
+| macOS | macOS 14+, Apple Silicon (arm64) | Download the ZIP from Releases, extract it and drag the app to Applications |
 | Windows | Windows 10/11, x64 | Build locally; published EXE packages include the .NET and Swift runtimes |
 
 ## Features
@@ -86,7 +86,7 @@ This fork has not published installation packages yet. Build from source using t
 | Feature | Details |
 | --- | --- |
 | **Browser sign-in & local registration** | Add new accounts via Codex's browser login flow or register the currently active `~/.codex/auth.json` login. |
-| **Safe account handoff** | Atomically installs credentials and verifies the target identity, with rollback on failure. macOS restarts Desktop when selecting a manual configuration or returning from one to a browser login; Windows retains its restart handoff. |
+| **Safe account handoff** | Atomically installs credentials and verifies the target identity, with rollback on failure. macOS restarts Desktop when switching browser logins or selecting a manual configuration; Windows retains its restart handoff. |
 | **Usage & reset tracking** | Displays 7-day usage by default, optional exact 5-hour usage, selectable status-bar/tray percentage window, remaining banked reset counts, and configurable low-usage notifications. |
 | **Live subscription dates** | Refreshes subscription validity, renewal, and delinquency details on both macOS and Windows, with inactive-account 401 token recovery and local caching. |
 | **Use resets before expiry** | Opt-in automation that checks and consumes expiring `codexRateLimits` reset credits across saved accounts 10, 5, and 1 minute before expiry, backed by a bounded crash-resilient local log. |
