@@ -181,7 +181,7 @@ struct ManageAccountsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(model.format("routing_to", account.preferredTitle)).font(.headline)
             Text(
-                model.text(model.routingTarget == nil ? "routing_enable_body" : "routing_hot_switch_body")
+                model.text("manual_switch_body")
             )
             .font(.caption).foregroundStyle(.secondary)
             HStack {
@@ -189,7 +189,7 @@ struct ManageAccountsView: View {
                 Button(model.text("cancel")) { page = .accounts }
                 Button(model.text("start_routing")) {
                     page = .accounts
-                    Task { await model.startRouting(to: account.id) }
+                    Task { await model.switchAccount(to: account.id) }
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -253,7 +253,7 @@ struct ManageAccountsView: View {
 
     private func removePage(_ account: AccountProfile) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(model.text("remove_body"))
+            Text(model.text(account.isManualConfiguration && account.id == model.displayedActiveAccountID ? "manual_remove_active_body" : "remove_body"))
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -322,7 +322,7 @@ struct ManageAccountsView: View {
                 .font(.caption)
                 .disabled(model.isMutating || model.isRoutingBusy)
             }
-            if account.isManualConfiguration {
+            if account.isManualConfiguration && account.resolvedConnectionMode == .routing {
                 Button {
                     page = .route(account)
                 } label: {
@@ -362,7 +362,8 @@ struct ManageAccountsView: View {
                 Text(model.text("active"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
-            } else {
+            }
+            if account.isManualConfiguration || account.id != model.activeAccountID {
                 Button(role: .destructive) {
                     page = .remove(account)
                 } label: {

@@ -51,8 +51,9 @@ final class LocalRoutingCoordinator {
                 throw ManualConfigurationError.staleConfiguration
             }
             _ = try RoutedModelCatalog.data(models: models)
+            let profile = try await store.profile(id: state.targetID)
             if state.suspended || state.modelIDs != models
-                || (savedUpstream.format == .responses && state.usesOpenAIProvider != true) {
+                || (state.usesOpenAIProvider != (savedUpstream.format == .responses && profile.reusesOpenAISessions)) {
                 requiresManualRestart = true
             }
             let upstream = RoutingTarget(baseURL: savedUpstream.baseURL, key: savedUpstream.key,
@@ -72,10 +73,11 @@ final class LocalRoutingCoordinator {
         }
     }
 
-    func route(to id: UUID) async throws {
-        guard !isBusy else { throw AccountStoreError.accountOperationInProgress }
-        isBusy = true
-        defer { isBusy = false }
+    func validateTarget(to id: UUID) async throws {
+        _ = try await validatedTarget(id)
+    }
+
+    private func validatedTarget(_ id: UUID) async throws -> (RoutingTarget, [String]) {
         let savedUpstream = try await upstream(id)
         let models = try await manualConfigurationClient.fetchModels(
             domain: savedUpstream.baseURL.absoluteString, key: savedUpstream.key)
@@ -85,11 +87,20 @@ final class LocalRoutingCoordinator {
         guard latest == savedUpstream else { throw ManualConfigurationError.staleConfiguration }
         let upstream = RoutingTarget(baseURL: savedUpstream.baseURL, key: savedUpstream.key,
             model: models.first, format: savedUpstream.format, models: models)
+        return (upstream, models)
+    }
+
+    func route(to id: UUID) async throws {
+        guard !isBusy else { throw AccountStoreError.accountOperationInProgress }
+        isBusy = true
+        defer { isBusy = false }
+        let (upstream, models) = try await validatedTarget(id)
         let profile = try await store.profile(id: id)
         if let previous = target {
             let previousModels = modelIDs
             let needsRestart = previousModels != models
                 || (previous.upstreamAPIFormat ?? .responses) != (profile.upstreamAPIFormat ?? .responses)
+                || previous.reusesOpenAISessions != profile.reusesOpenAISessions
             do {
                 try await store.setRoutingTarget(id: id, defaultModel: upstream.model, models: models)
                 try await server.updateTarget(upstream)

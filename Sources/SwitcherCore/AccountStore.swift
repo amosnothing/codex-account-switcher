@@ -337,24 +337,42 @@ public actor AccountStore: AccountStoring {
         guard fileManager.fileExists(atPath: source.path) else {
             throw AccountStoreError.activeCredentialMissing
         }
-        try importProfile(profile, credential: readChecked(source))
+        let credential = try readChecked(source)
+        try importProfile(profile, credential: credential)
     }
 
     private func importProfile(_ profile: AccountProfile, credential: Data) throws {
-        let home = try createProfileDirectory(id: profile.id)
-        try secureAtomicWrite(credential, to: home.appending(path: "auth.json"))
-
         var current = try loadRegistry()
-        current.accounts.append(profile)
-        current.activeAccountID = profile.id
-        try saveRegistry(current)
+        let identity = AccountIdentity(accountID: profile.accountID, email: profile.email)
+        if current.accounts.contains(where: { identity.matches($0) }) {
+            throw AccountStoreError.duplicateAccount
+        }
+        let home = try createProfileDirectory(id: profile.id)
+        do {
+            try secureAtomicWrite(credential, to: home.appending(path: "auth.json"))
+            current.accounts.append(profile)
+            current.activeAccountID = profile.id
+            try saveRegistry(current)
+        } catch {
+            let original = error
+            do { try discardUnregisteredProfile(id: profile.id) }
+            catch {
+                throw NSError(domain: "CodexAccountSwitcher.Account", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "\(original.localizedDescription) Cleanup failed: \(error.localizedDescription)",
+                ])
+            }
+            throw original
+        }
     }
 
-    public func addManualConfiguration(name: String, domain: String, key: String, modelID: String? = nil, upstreamAPIFormat: UpstreamAPIFormat? = nil) throws {
+    public func addManualConfiguration(name: String, domain: String, key: String, modelID: String? = nil, upstreamAPIFormat: UpstreamAPIFormat? = nil, connectionMode: ManualConnectionMode? = nil, compatibleOpenAISessions: Bool? = nil) throws {
         let input = try ManualAPIConfiguration(name: name, domain: domain, key: key, modelID: modelID)
+        if connectionMode == .direct && upstreamAPIFormat == .chatCompletions {
+            throw ManualConfigurationError.requiresRouting
+        }
         let id = UUID()
         let profile = AccountProfile(id: id, displayName: input.name, email: nil,
-            accountID: "api-key:\(id.uuidString)", createdAt: Date(), apiBaseURL: input.baseURL, modelID: input.modelID, upstreamAPIFormat: upstreamAPIFormat)
+            accountID: "api-key:\(id.uuidString)", createdAt: Date(), apiBaseURL: input.baseURL, modelID: input.modelID, upstreamAPIFormat: upstreamAPIFormat, connectionMode: connectionMode, compatibleOpenAISessions: compatibleOpenAISessions)
         let home = try createProfileDirectory(id: id)
         do {
             try secureAtomicWrite(input.credential(id: id), to: home.appending(path: "auth.json"))
@@ -396,6 +414,14 @@ public actor AccountStore: AccountStoring {
         }
     }
 
+    public func saveManualModelCatalog(id: UUID, models: [String]) throws {
+        let profile = try profile(id: id)
+        guard profile.isManualConfiguration, profile.resolvedConnectionMode == .direct,
+              profile.upstreamAPIFormat != .chatCompletions else { throw ManualConfigurationError.requiresRouting }
+        try secureAtomicWrite(RoutedModelCatalog.data(models: models),
+                              to: profileHome(id: id).appending(path: "models.json"))
+    }
+
     public func manualConfigurationDetails(id: UUID) throws -> ManualConfigurationDetails {
         let profile = try profile(id: id)
         guard let domain = profile.apiBaseURL else { throw ManualConfigurationError.invalidInput }
@@ -409,7 +435,7 @@ public actor AccountStore: AccountStoring {
 
     public func updateManualConfiguration(id: UUID, name: String, domain: String, key: String,
         modelID: String?, upstreamAPIFormat: UpstreamAPIFormat, note: String? = nil,
-        expected: ManualConfigurationDetails? = nil) throws {
+        expected: ManualConfigurationDetails? = nil, connectionMode: ManualConnectionMode? = nil, compatibleOpenAISessions: Bool? = nil, appliesToActiveConfiguration: Bool = true) throws {
         let previous = try manualConfigurationDetails(id: id)
         if let expected, expected.profile != previous.profile || expected.key != previous.key {
             throw ManualConfigurationError.staleConfiguration
@@ -418,7 +444,10 @@ public actor AccountStore: AccountStoring {
         let original = previous.profile
         var current = try loadRegistry()
         guard let index = current.accounts.firstIndex(where: { $0.id == id }) else { throw AccountStoreError.profileNotFound }
-        let isDirect = current.activeAccountID == id
+        if (connectionMode ?? original.resolvedConnectionMode) == .direct && upstreamAPIFormat == .chatCompletions {
+            throw ManualConfigurationError.requiresRouting
+        }
+        let isDirect = current.activeAccountID == id && appliesToActiveConfiguration
         if isDirect && upstreamAPIFormat == .chatCompletions { throw ManualConfigurationError.activeDirectFormat }
         let updatedNote: String?
         if let note {
@@ -428,7 +457,7 @@ public actor AccountStore: AccountStoring {
         let updated = AccountProfile(id: original.id, displayName: input.name, email: original.email,
             accountID: original.accountID, createdAt: original.createdAt, lastUsedAt: original.lastUsedAt,
             note: updatedNote,
-            apiBaseURL: input.baseURL, modelID: input.modelID, upstreamAPIFormat: upstreamAPIFormat)
+            apiBaseURL: input.baseURL, modelID: input.modelID, upstreamAPIFormat: upstreamAPIFormat, connectionMode: connectionMode ?? original.connectionMode, compatibleOpenAISessions: compatibleOpenAISessions ?? original.compatibleOpenAISessions)
         let credential = try input.credential(id: id)
         var routeState = try routingConfigurationState()
         let routingInstalled = try routingConfigurationIsInstalled()
@@ -513,7 +542,11 @@ public actor AccountStore: AccountStoring {
         }
         if let profile = current.accounts.first(where: { identity.matches($0) }) {
             let destination = profileHome(id: profile.id).appending(path: "auth.json")
-            if try readChecked(destination) != bytes { try secureAtomicWrite(bytes, to: destination) }
+            // Browser credentials rotate externally. Manual keys are edited explicitly;
+            // the running client may still hold the previous key until selection.
+            if !profile.isManualConfiguration, try readChecked(destination) != bytes {
+                try secureAtomicWrite(bytes, to: destination)
+            }
             if current.activeAccountID != profile.id { try commitActiveAccountID(profile.id) }
         } else {
             let candidate = AccountProfile(id: UUID(), displayName: identity.suggestedDisplayName,
@@ -569,7 +602,7 @@ public actor AccountStore: AccountStoring {
             }
             if let profile = current.accounts.first(where: { identity.matches($0) }) {
                 let home = profileHome(id: profile.id)
-                if try readChecked(home.appending(path: "auth.json")) != bytes {
+                if !profile.isManualConfiguration, try readChecked(home.appending(path: "auth.json")) != bytes {
                     try await beforeUpdatingProfile(home)
                     try Task.checkCancellation()
                     guard activeCredentialExists(),
@@ -584,7 +617,7 @@ public actor AccountStore: AccountStoring {
     }
 
     public func removeAccount(id: UUID) throws {
-        if try routingConfigurationState()?.targetID == id { throw AccountStoreError.cannotRemoveActiveAccount }
+        if let state = try routingConfigurationState(), !state.suspended, state.targetID == id { throw AccountStoreError.cannotRemoveActiveAccount }
         var current = try loadRegistry()
         guard current.activeAccountID != id else {
             throw AccountStoreError.cannotRemoveActiveAccount
@@ -598,7 +631,7 @@ public actor AccountStore: AccountStoring {
             try saveUsageCache(cache)
         }
         if fileManager.fileExists(atPath: subscriptionCacheURL.path) {
-            var subscriptions = (try? readSubscriptionCache()) ?? []
+            var subscriptions = try readSubscriptionCache()
             subscriptions.removeAll(where: { $0.profileID == id })
             try writeJSON(subscriptions, to: subscriptionCacheURL)
         }
@@ -606,6 +639,7 @@ public actor AccountStore: AccountStoring {
         current.accounts.removeAll(where: { $0.id == id })
         try saveRegistry(current)
         do {
+            try removeProfileSnapshots(id: id)
             try removeProfileDirectory(profileHome(id: id))
         } catch {
             let removalError = error
@@ -617,6 +651,50 @@ public actor AccountStore: AccountStoring {
                 ])
             }
             throw removalError
+        }
+    }
+
+    /// Recovery snapshots contain credentials too; deleting a profile also removes
+    /// snapshots that refer to it, rather than leaving a recoverable local copy.
+    private func removeProfileSnapshots(id: UUID) throws {
+        let entries = try fileManager.contentsOfDirectory(at: baseURL, includingPropertiesForKeys: nil)
+        let identifier = id.uuidString.lowercased()
+        func referencesProfile(_ data: Data) -> Bool {
+            if String(decoding: data, as: UTF8.self).lowercased().contains(identifier) { return true }
+            if let state = try? Self.decoder.decode(ManualConfigState.self, from: data) {
+                let provider = "switcher_" + identifier.replacingOccurrences(of: "-", with: "")
+                return String(decoding: state.installed, as: UTF8.self).lowercased().contains(provider)
+            }
+            return false
+        }
+        for entry in entries {
+            if entry.lastPathComponent.hasPrefix("recovery-backup-") {
+                let files = try fileManager.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil)
+                if try files.contains(where: { referencesProfile(try readChecked($0)) }) {
+                    try removeProfileDirectory(entry)
+                }
+            } else if entry.lastPathComponent.hasPrefix("manual-config-before-repair-")
+                || entry.lastPathComponent.hasPrefix("accounts-before-")
+                || entry.lastPathComponent == "official-account-recovery.json" {
+                if referencesProfile(try readChecked(entry)) {
+                    try checkPath(entry)
+                    try fileManager.removeItem(at: entry)
+                }
+            }
+        }
+        // A suspended route may still reference the configuration after an exit.
+        let state = try routingConfigurationState()
+        let removesSuspendedRoute = state?.suspended == true && state?.targetID == id
+        if removesSuspendedRoute {
+            try checkPath(routingStateURL)
+            try fileManager.removeItem(at: routingStateURL)
+        }
+        // Official recovery can already have cleared the state, leaving its catalog.
+        if state == nil || removesSuspendedRoute {
+            if fileManager.fileExists(atPath: routingModelCatalogURL.path) {
+                try checkPath(routingModelCatalogURL)
+                try fileManager.removeItem(at: routingModelCatalogURL)
+            }
         }
     }
 
@@ -657,6 +735,8 @@ public actor AccountStore: AccountStoring {
         guard fileManager.fileExists(atPath: source.path) else {
             throw AccountStoreError.activeCredentialMissing
         }
+        // An explicit edit may be waiting to replace the running manual key.
+        if current.accounts.first(where: { $0.id == activeID })?.isManualConfiguration == true { return }
         try copyCredential(from: source, to: profileHome(id: activeID).appending(path: "auth.json"))
     }
 
@@ -793,7 +873,17 @@ public actor AccountStore: AccountStoring {
         let newConfig: Data?
         let newState: Data?
         if let profile, profile.isManualConfiguration {
-            let generated = try ManualAPIConfiguration.config(original: baseline, profile: profile)
+            let catalogURL = profileHome(id: profile.id).appending(path: "models.json")
+            let catalog = profile.resolvedConnectionMode == .direct ? try optionalRoutingFile(catalogURL) : nil
+            let models = try catalog.map { data -> [String] in
+                guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let entries = object["models"] as? [[String: Any]] else { throw ModelListError.invalidResponse }
+                let models = entries.compactMap { $0["slug"] as? String }
+                _ = try RoutedModelCatalog.data(models: models)
+                return models
+            }
+            let generated = try ManualAPIConfiguration.config(original: baseline, profile: profile,
+                modelCatalogPath: catalog == nil ? nil : catalogURL.path, defaultModel: models?.first)
             newConfig = generated
             newState = try Self.encoder.encode(ManualConfigState(original: baseline, installed: generated))
         } else {
@@ -844,7 +934,7 @@ public actor AccountStore: AccountStoring {
         let input = try ManualAPIConfiguration(name: profile.displayName, domain: baseURL, key: key, modelID: profile.modelID)
         guard let url = URL(string: input.baseURL) else { throw ManualConfigurationError.invalidInput }
         return RoutingUpstreamCredential(baseURL: url, key: input.key, format: profile.upstreamAPIFormat ?? .responses,
-                                         model: input.modelID)
+                                         model: input.modelID, reusesOpenAISessions: profile.reusesOpenAISessions)
     }
 
     public func beginRoutingConfiguration(targetID: UUID, port: UInt16, token: String,
@@ -863,12 +953,12 @@ public actor AccountStore: AccountStoring {
         credential = baseline.credential
         let providerID = UUID()
         let generated = try routedConfig(original: config, providerID: providerID,
-            port: port, models: models, format: upstream.format)
+            port: port, models: models, format: upstream.format, reusesOpenAISessions: upstream.reusesOpenAISessions)
         let auth = try JSONSerialization.data(withJSONObject: ["auth_mode": "apikey", "OPENAI_API_KEY": token,
                                                               "switcher_routing": true], options: [.sortedKeys])
         let state = RoutingConfigurationState(providerID: providerID, targetID: targetID,
             modelIDs: models, defaultModel: models?.first ?? defaultModel ?? upstream.model,
-            usesOpenAIProvider: upstream.format == .responses, upstreamFormat: upstream.format, port: port, token: token,
+            usesOpenAIProvider: upstream.format == .responses && upstream.reusesOpenAISessions, upstreamFormat: upstream.format, port: port, token: token,
             originalCredential: credential, originalConfig: config, installedCredential: auth, installedConfig: generated)
         try replaceRoutingFiles(config: generated, credential: auth, state: state,
             registry: baseline.registry, clearsManualConfiguration: baseline.registry != nil)
@@ -923,9 +1013,9 @@ public actor AccountStore: AccountStoring {
         let upstream = try routingUpstreamCredential(id: state.targetID)
         state.defaultModel = state.modelIDs?.first ?? upstream.model ?? state.defaultModel
         state.upstreamFormat = upstream.format
-        state.usesOpenAIProvider = upstream.format == .responses
+        state.usesOpenAIProvider = upstream.format == .responses && upstream.reusesOpenAISessions
         state.installedConfig = try routedConfig(original: state.originalConfig, providerID: state.providerID,
-            port: state.port, models: state.modelIDs, format: upstream.format)
+            port: state.port, models: state.modelIDs, format: upstream.format, reusesOpenAISessions: upstream.reusesOpenAISessions)
         try replaceRoutingFiles(config: state.installedConfig, credential: state.installedCredential, state: state,
             registry: baseline.registry, clearsManualConfiguration: baseline.registry != nil)
     }
@@ -943,23 +1033,23 @@ public actor AccountStore: AccountStoring {
         state.targetID = id
         state.defaultModel = state.modelIDs?.first ?? defaultModel ?? upstream.model
         state.upstreamFormat = upstream.format
-        let providerChanged = upstream.format == .responses && state.usesOpenAIProvider != true
+        let providerChanged = state.usesOpenAIProvider != (upstream.format == .responses && upstream.reusesOpenAISessions)
         if previousFormat != upstream.format || catalogChanged || providerChanged {
-            state.usesOpenAIProvider = upstream.format == .responses
+            state.usesOpenAIProvider = upstream.format == .responses && upstream.reusesOpenAISessions
             state.installedConfig = try routedConfig(original: state.originalConfig, providerID: state.providerID,
-                port: state.port, models: state.modelIDs, format: upstream.format)
+                port: state.port, models: state.modelIDs, format: upstream.format, reusesOpenAISessions: upstream.reusesOpenAISessions)
             try replaceRoutingFiles(config: state.installedConfig, credential: state.installedCredential, state: state)
         } else { try writeJSON(state, to: routingStateURL) }
     }
 
     private func routedConfig(original: Data?, providerID: UUID, port: UInt16,
-                              models: [String]?, format: UpstreamAPIFormat) throws -> Data {
+                              models: [String]?, format: UpstreamAPIFormat, reusesOpenAISessions: Bool) throws -> Data {
         let local = AccountProfile(id: providerID, displayName: "Local Routing", email: nil, accountID: nil,
             createdAt: Date(), apiBaseURL: "http://127.0.0.1:\(port)/v1", modelID: models?.first)
         let config = try ManualAPIConfiguration.config(original: original, profile: local,
             disablesWebSearch: format == .chatCompletions, clearsModel: true,
             modelCatalogPath: models == nil ? nil : routingModelCatalogURL.path,
-            usesOpenAIProvider: format == .responses)
+            usesOpenAIProvider: format == .responses && reusesOpenAISessions)
         return format == .responses ? config : config + Data("supports_websockets = false\n".utf8)
     }
 

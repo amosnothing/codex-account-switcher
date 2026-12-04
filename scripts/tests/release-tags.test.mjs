@@ -35,3 +35,10 @@ test('publication waits for both builds and only the unified workflow publishes'
   assert.match(windows, /workflow_call:/);
   assert.doesNotMatch(windows, /gh release create|tags:/);
 });
+
+test('signed publication is explicitly opt-in for manual ZIP releases', () => {
+  const release = fs.readFileSync('.github/workflows/release.yml', 'utf8');
+  assert.match(release, /validate:\s*\n(?:\s*#[^\n]*\n)*\s*if: vars\.ENABLE_SIGNED_RELEASES == 'true'/);
+  assert.match(release, /macos:\s*\n\s*needs: validate/);
+  assert.match(release, /windows:\s*\n\s*needs: validate/);
+});

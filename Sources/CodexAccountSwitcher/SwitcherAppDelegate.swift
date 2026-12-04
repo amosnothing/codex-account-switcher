@@ -31,7 +31,23 @@ final class SwitcherAppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        Task { sender.reply(toApplicationShouldTerminate: await model.prepareForTermination()) }
+        guard !model.isMutating, !model.isRoutingBusy else { return .terminateCancel }
+        var choice = ManualQuitChoice.quit
+        if model.hasActiveManualConfiguration {
+            let alert = NSAlert()
+            alert.messageText = model.text("manual_quit_title")
+            alert.informativeText = model.text(model.routingTarget == nil ? "manual_quit_direct_body" : "manual_quit_routing_body")
+            alert.addButton(withTitle: model.text("manual_quit_restore"))
+            alert.addButton(withTitle: model.text("manual_quit_only"))
+            alert.addButton(withTitle: model.text("cancel"))
+            NSApp.activate(ignoringOtherApps: true)
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: choice = .restoreAndRestart
+            case .alertSecondButtonReturn: choice = .quit
+            default: return .terminateCancel
+            }
+        }
+        Task { [choice] in sender.reply(toApplicationShouldTerminate: await model.prepareForTermination(choice: choice)) }
         return .terminateLater
     }
 

@@ -11,6 +11,11 @@ public enum UpstreamAPIFormat: String, Codable, CaseIterable, Sendable {
     case chatCompletions
 }
 
+public enum ManualConnectionMode: String, Codable, CaseIterable, Sendable {
+    case routing
+    case direct
+}
+
 public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendable {
     public let id: UUID
     public var displayName: String
@@ -22,6 +27,10 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
     public let upstreamAPIFormat: UpstreamAPIFormat?
     public let modelID: String?
     public let apiBaseURL: String?
+    public let connectionMode: ManualConnectionMode?
+    public let compatibleOpenAISessions: Bool?
+    public var resolvedConnectionMode: ManualConnectionMode { connectionMode ?? .routing }
+    public var reusesOpenAISessions: Bool { compatibleOpenAISessions ?? true }
     public var isManualConfiguration: Bool { apiBaseURL != nil }
 
     public init(
@@ -34,7 +43,9 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
         note: String? = nil,
         apiBaseURL: String? = nil,
         modelID: String? = nil,
-        upstreamAPIFormat: UpstreamAPIFormat? = nil
+        upstreamAPIFormat: UpstreamAPIFormat? = nil,
+        connectionMode: ManualConnectionMode? = nil,
+        compatibleOpenAISessions: Bool? = nil
     ) {
         self.id = id; self.displayName = displayName; self.email = email
         self.accountID = accountID; self.createdAt = createdAt; self.lastUsedAt = lastUsedAt
@@ -42,6 +53,8 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
         self.apiBaseURL = apiBaseURL
         self.modelID = modelID
         self.upstreamAPIFormat = upstreamAPIFormat
+        self.connectionMode = connectionMode
+        self.compatibleOpenAISessions = compatibleOpenAISessions
     }
 
     private var normalizedNote: String? {

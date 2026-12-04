@@ -1,0 +1,287 @@
+import Foundation
+import SwitcherCore
+import Testing
+
+@testable import CodexAccountSwitcher
+
+@MainActor
+struct ManualConnectionSelectionTests {
+    @Test(arguments: [ManualConnectionMode.routing, .direct], [true, false])
+    func editsAreStagedAndSelectingAppliesAndRestarts(mode: ManualConnectionMode, compatibility: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "selection-modes-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "active")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let auth = home.appending(path: "auth.json")
+        let config = home.appending(path: "config.toml")
+        try Data(#"{"tokens":{"account_id":"official"}}"#.utf8).write(to: auth)
+        let originalConfig = Data("model = \"original\"\n".utf8)
+        try originalConfig.write(to: config)
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        _ = try await store.syncActiveCredential()
+        try await store.addManualConfiguration(
+            name: "API", domain: "old.example.test", key: "old-key", upstreamAPIFormat: .responses,
+            connectionMode: mode, compatibleOpenAISessions: compatibility)
+        let profile = try #require(try await store.loadRegistry().accounts.last)
+        let desktop = SelectionDesktop(configURL: config)
+        let models = SelectionModels()
+        let router = LocalRoutingCoordinator(store: store, manualConfigurationClient: models)
+        let model = AppModel(
+            store: store, codex: SelectionClient(),
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity(), restartDesktop: false),
+            routing: router, desktop: desktop, manualConfigurationClient: models)
+        await model.start()
+        await model.switchAccount(to: profile.id)
+        #expect(model.visibleError == nil)
+        #expect(await desktop.calls == ["close", "open"])
+        let installedConfig = try Data(contentsOf: config)
+        let installedAuth = try Data(contentsOf: auth)
+        let configText = String(decoding: installedConfig, as: UTF8.self)
+        #expect(configText.contains(compatibility ? "model_provider = \"openai\"" : "model_provider = \"switcher_"))
+        #expect(configText.contains("model = \"model-z\""))
+        #expect(configText.contains("model_catalog_json ="))
+        #expect((router.target != nil) == (mode == .routing))
+        if mode == .routing { #expect(router.modelIDs == ["model-z", "model-a"]) }
+
+        try await model.updateManualConfiguration(
+            id: profile.id, name: "Edited", domain: "new.example.test", key: "new-key", modelID: nil,
+            upstreamAPIFormat: .responses, connectionMode: mode, compatibleOpenAISessions: !compatibility)
+        #expect(await desktop.calls == ["close", "open"])
+        #expect(try Data(contentsOf: config) == installedConfig)
+        #expect(try Data(contentsOf: auth) == installedAuth)
+        #expect(try await store.manualConfigurationDetails(id: profile.id).key == "new-key")
+
+        // A current manual account must remain selectable after editing.
+        await model.switchAccount(to: profile.id)
+        #expect(model.visibleError == nil)
+        #expect(await desktop.calls == ["close", "open", "close", "open"])
+        let editedConfig = try String(contentsOf: config, encoding: .utf8)
+        #expect(editedConfig.contains(!compatibility ? "model_provider = \"openai\"" : "model_provider = \"switcher_"))
+        if mode == .routing {
+            #expect(router.currentUpstream?.baseURL.absoluteString == "https://new.example.test/v1")
+        } else {
+            #expect(editedConfig.contains("https://new.example.test/v1"))
+            #expect(try String(contentsOf: auth, encoding: .utf8).contains("new-key"))
+        }
+        let reopened = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        let saved = try await reopened.profile(id: profile.id)
+        #expect(saved.resolvedConnectionMode == mode)
+        #expect(saved.reusesOpenAISessions == !compatibility)
+        let nextMode: ManualConnectionMode = mode == .routing ? .direct : .routing
+        try await model.updateManualConfiguration(
+            id: profile.id, name: "Edited", domain: "new.example.test", key: "new-key", modelID: nil,
+            upstreamAPIFormat: .responses, connectionMode: nextMode)
+        #expect(try Data(contentsOf: config) == Data(editedConfig.utf8))
+        #expect(await desktop.calls == ["close", "open", "close", "open"])
+        await model.switchAccount(to: profile.id)
+        #expect(model.visibleError == nil)
+        #expect((router.target != nil) == (nextMode == .routing))
+        let transitionedConfig = try Data(contentsOf: config)
+        let browser = try #require(model.accounts.first(where: { !$0.isManualConfiguration }))
+        await model.switchAccount(to: browser.id)
+        #expect(model.visibleError == nil)
+        #expect(try Data(contentsOf: config) == originalConfig)
+        #expect(await desktop.calls == ["close", "open", "close", "open", "close", "open", "close", "open"])
+        #expect(await desktop.configurationsAtClose == [originalConfig, installedConfig, Data(editedConfig.utf8), transitionedConfig])
+        try await router.stop()
+        model.stopBackgroundUsageRefresh()
+        await model.waitForWeeklyUsageRefresh()
+    }
+
+    @Test(arguments: [ManualConnectionMode.routing, .direct])
+    func invalidSelectionDoesNotRestart(mode: ManualConnectionMode) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "selection-invalid-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "active"))
+        try await store.addManualConfiguration(
+            name: "Invalid", domain: "reject.example.test", key: "key", connectionMode: mode)
+        let profile = try #require(try await store.loadRegistry().accounts.first)
+        let desktop = SelectionDesktop()
+        let models = SelectionModels()
+        let router = LocalRoutingCoordinator(store: store, manualConfigurationClient: models)
+        let model = AppModel(
+            store: store, codex: SelectionClient(),
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity(), restartDesktop: false),
+            routing: router, desktop: desktop, manualConfigurationClient: models)
+        await model.start()
+        await model.switchAccount(to: profile.id)
+        #expect(model.visibleError != nil)
+        #expect(await desktop.calls.isEmpty)
+        #expect(!model.isRoutingBusy && !model.isMutating)
+        #expect(try await store.loadRegistry().activeAccountID == nil)
+        #expect(try await store.routingConfigurationState() == nil)
+        model.stopBackgroundUsageRefresh()
+        await model.waitForWeeklyUsageRefresh()
+    }
+
+    @Test(arguments: [ManualConnectionMode.routing, .direct], [ManualQuitChoice.cancel, .quit, .restoreAndRestart])
+    func quitChoicesPreserveOrRestoreAsRequested(mode: ManualConnectionMode, choice: ManualQuitChoice) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "quit-choice-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "active")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let auth = home.appending(path: "auth.json")
+        let official = Data(#"{"tokens":{"account_id":"official"}}"#.utf8)
+        try official.write(to: auth)
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        _ = try await store.syncActiveCredential()
+        try await store.addManualConfiguration(name: "Manual", domain: "example.test", key: "key", connectionMode: mode)
+        let profile = try #require(try await store.loadRegistry().accounts.last)
+        let desktop = SelectionDesktop()
+        let models = SelectionModels()
+        let router = LocalRoutingCoordinator(store: store, manualConfigurationClient: models)
+        let model = AppModel(
+            store: store, codex: SelectionClient(),
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity(), restartDesktop: false),
+            routing: router, desktop: desktop, manualConfigurationClient: models)
+        await model.start()
+        await model.switchAccount(to: profile.id)
+        #expect(model.visibleError == nil)
+        let before = try Data(contentsOf: auth)
+        let allowed = await model.prepareForTermination(choice: choice)
+        #expect(allowed == (choice != .cancel))
+        if choice == .restoreAndRestart {
+            #expect(try Data(contentsOf: auth) == official)
+            #expect(!model.hasActiveManualConfiguration)
+            #expect(try await store.routingConfigurationState() == nil)
+            #expect(await desktop.calls == ["close", "open", "close", "open"])
+        } else {
+            #expect(await desktop.calls == ["close", "open"])
+            if choice == .cancel || mode == .direct {
+                #expect(try Data(contentsOf: auth) == before)
+            } else {
+                #expect(try await store.routingConfigurationState()?.suspended == true)
+            }
+        }
+        try await router.stop()
+        model.stopBackgroundUsageRefresh()
+        await model.waitForWeeklyUsageRefresh()
+    }
+
+    @Test(arguments: [ManualConnectionMode.routing, .direct])
+    func deletingTheSelectedConfigurationReturnsToLoginAndRemovesItsFiles(mode: ManualConnectionMode) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "delete-selected-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "active")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let official = Data(#"{"tokens":{"account_id":"official"}}"#.utf8)
+        try official.write(to: home.appending(path: "auth.json"))
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        _ = try await store.syncActiveCredential()
+        try await store.addManualConfiguration(name: "Manual", domain: "example.test", key: "key", connectionMode: mode)
+        let profile = try #require(try await store.loadRegistry().accounts.last)
+        let desktop = SelectionDesktop()
+        let models = SelectionModels()
+        let router = LocalRoutingCoordinator(store: store, manualConfigurationClient: models)
+        let model = AppModel(
+            store: store, codex: SelectionClient(),
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity(), restartDesktop: false),
+            routing: router, desktop: desktop, manualConfigurationClient: models)
+        await model.start()
+        await model.switchAccount(to: profile.id)
+        await model.removeAccount(id: profile.id)
+        #expect(model.visibleError == nil)
+        #expect(!model.accounts.contains { $0.id == profile.id })
+        let directory = await store.profileHome(id: profile.id)
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        #expect(try Data(contentsOf: home.appending(path: "auth.json")) == official)
+        #expect(await desktop.calls == ["close", "open", "close", "open"])
+        #expect(try await store.routingConfigurationState() == nil)
+        let catalogURL = await store.routingModelCatalogURL
+        #expect(!FileManager.default.fileExists(atPath: catalogURL.path))
+        let base = root.appending(path: "store")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: base.path).allSatisfy { !$0.hasPrefix("recovery-backup-") })
+        model.stopBackgroundUsageRefresh()
+        await model.waitForWeeklyUsageRefresh()
+    }
+
+    @Test(arguments: [ManualConnectionMode.routing, .direct])
+    func aBrokenManualConnectionCanReturnToTheSavedLogin(mode: ManualConnectionMode) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "broken-manual-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "active")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let auth = home.appending(path: "auth.json")
+        let config = home.appending(path: "config.toml")
+        let official = Data(#"{"tokens":{"account_id":"official"}}"#.utf8)
+        let originalConfig = Data("model = \"original\"\n".utf8)
+        try official.write(to: auth)
+        try originalConfig.write(to: config)
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        let browser = try #require(try await store.syncActiveCredential().accounts.first)
+        try await store.addManualConfiguration(name: "Manual", domain: "example.test", key: "key", connectionMode: mode)
+        let profile = try #require(try await store.loadRegistry().accounts.last)
+        let desktop = SelectionDesktop()
+        let models = SelectionModels()
+        let router = LocalRoutingCoordinator(store: store, manualConfigurationClient: models)
+        let model = AppModel(
+            store: store, codex: SelectionClient(),
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity(), restartDesktop: false),
+            routing: router, desktop: desktop, manualConfigurationClient: models)
+        await model.start()
+        await model.switchAccount(to: profile.id)
+        #expect(model.visibleError == nil)
+        try Data("broken credentials".utf8).write(to: auth)
+        try Data("broken configuration".utf8).write(to: config)
+        await model.switchAccount(to: browser.id)
+        #expect(model.visibleError == nil)
+        #expect(model.activeAccountID == browser.id && !model.hasActiveManualConfiguration)
+        #expect(try Data(contentsOf: auth) == official)
+        #expect(try Data(contentsOf: config) == originalConfig)
+        #expect(await desktop.calls == ["close", "open", "close", "open"])
+        #expect(try await store.manualConfigurationDetails(id: profile.id).key == "key")
+        model.stopBackgroundUsageRefresh()
+        await model.waitForWeeklyUsageRefresh()
+    }
+
+    @Test func defaultsAndUnsupportedDirectFormat() async throws {
+        let draft = ManualConfigurationDraft()
+        #expect(draft.connectionMode == .routing)
+        #expect(draft.compatibleOpenAISessions)
+        let root = FileManager.default.temporaryDirectory.appending(path: "direct-validation-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "active"))
+        await #expect(throws: ManualConfigurationError.requiresRouting) {
+            try await store.addManualConfiguration(
+                name: "Chat", domain: "example.test", key: "key", upstreamAPIFormat: .chatCompletions,
+                connectionMode: .direct)
+        }
+        #expect(try await store.loadRegistry().accounts.isEmpty)
+        try await store.addManualConfiguration(name: "Legacy", domain: "example.test", key: "key")
+        let legacy = try #require(try await store.loadRegistry().accounts.first)
+        #expect(legacy.resolvedConnectionMode == .routing)
+        #expect(legacy.reusesOpenAISessions)
+        draft.load(try await store.manualConfigurationDetails(id: legacy.id))
+        #expect(draft.connectionMode == .routing && draft.compatibleOpenAISessions)
+    }
+}
+
+private actor SelectionDesktop: DesktopControlling {
+    private(set) var calls: [String] = []
+    private(set) var configurationsAtClose: [Data] = []
+    let configURL: URL?
+    init(configURL: URL? = nil) { self.configURL = configURL }
+    func closeDesktop() async throws {
+        calls.append("close")
+        if let configURL { configurationsAtClose.append(try Data(contentsOf: configURL)) }
+    }
+    func reopenDesktop() async throws { calls.append("open") }
+}
+
+private struct SelectionModels: ModelListFetching {
+    func fetchModels(domain: String, key: String) async throws -> [String] {
+        if domain.contains("reject.example.test") { throw ModelListError.authentication }
+        return ["model-z", "model-a"]
+    }
+}
+
+private struct SelectionClient: AccountClient {
+    func readIdentity(profileHome: URL) async throws -> AccountIdentity {
+        try await CredentialIdentity().readIdentity(profileHome: profileHome)
+    }
+    func login(profileHome: URL) async throws -> AccountIdentity { throw CodexClientError.identityUnavailable }
+    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage { throw CodexClientError.identityUnavailable }
+    func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome {
+        throw CodexClientError.identityUnavailable
+    }
+}

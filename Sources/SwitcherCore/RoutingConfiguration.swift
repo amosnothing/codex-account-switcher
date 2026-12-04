@@ -23,4 +23,5 @@ public struct RoutingUpstreamCredential: Sendable {
     public let key: String
     public let format: UpstreamAPIFormat
     public let model: String?
+    public let reusesOpenAISessions: Bool
 }

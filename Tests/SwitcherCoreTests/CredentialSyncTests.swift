@@ -139,6 +139,57 @@ struct CredentialSyncTests {
         #expect(try Data(contentsOf: workspaceAuth) == Data(contentsOf: fixture.auth))
     }
 
+    @Test func importingTheSameLoginAgainDoesNotCreateDuplicateProfiles() async throws {
+        let fixture = try CredentialFixture()
+        defer { fixture.clean() }
+        let credential = try TestAuthFixture.authJSON(
+            accountID: "personal", email: "same@example.test", accessToken: "first-login")
+        try credential.write(to: fixture.auth)
+
+        let initial = try await fixture.store.syncActiveCredential()
+        let originalProfile = try #require(initial.accounts.first)
+        let originalHome = await fixture.store.profileHome(id: originalProfile.id)
+        let originalCredential = try Data(contentsOf: originalHome.appending(path: "auth.json"))
+
+        try credential.write(to: fixture.auth, options: .atomic)
+        #expect(try await fixture.store.syncActiveCredential().accounts.map(\.id) == [originalProfile.id])
+
+        let duplicate = AccountProfile(
+            id: UUID(), displayName: "Duplicate", email: "same@example.test",
+            accountID: "personal", createdAt: Date())
+        await #expect(throws: AccountStoreError.duplicateAccount) {
+            try await fixture.store.seedActiveProfile(duplicate)
+        }
+        let rejectedHome = await fixture.store.profileHome(id: duplicate.id)
+        #expect(!FileManager.default.fileExists(atPath: rejectedHome.path))
+        let duplicateHome = try await fixture.store.createProfileDirectory(id: duplicate.id)
+        try credential.write(to: duplicateHome.appending(path: "auth.json"))
+        await #expect(throws: AccountStoreError.duplicateAccount) {
+            try await fixture.store.addProfile(duplicate)
+        }
+        try await fixture.store.discardUnregisteredProfile(id: duplicate.id)
+
+        #expect(try await fixture.store.loadRegistry().accounts.map(\.id) == [originalProfile.id])
+        #expect(try Data(contentsOf: originalHome.appending(path: "auth.json")) == originalCredential)
+    }
+
+    @Test func importingCredentialsForDifferentWorkspacesWithSameEmailKeepsBothProfiles() async throws {
+        let fixture = try CredentialFixture()
+        defer { fixture.clean() }
+
+        for (accountID, token) in [("personal", "one"), ("workspace", "two")] {
+            try TestAuthFixture.authJSON(
+                accountID: accountID, email: "same@example.test", accessToken: token)
+                .write(to: fixture.auth, options: .atomic)
+            _ = try await fixture.store.syncActiveCredential()
+        }
+
+        let registry = try await fixture.store.loadRegistry()
+        #expect(registry.accounts.count == 2)
+        #expect(Set(registry.accounts.compactMap(\.accountID)) == ["personal", "workspace"])
+        #expect(registry.accounts.allSatisfy { $0.email == "same@example.test" })
+    }
+
     @Test func legacyIDsComeFromEachSavedProfileAndPersist() async throws {
         let fixture = try CredentialFixture()
         defer { fixture.clean() }

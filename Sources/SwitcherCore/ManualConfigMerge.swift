@@ -12,7 +12,7 @@ extension ManualConfigState {
         var restored: [String] = []
         let selectors = [
             "model_provider", "profile", "cli_auth_credentials_store", "forced_login_method",
-            "model", "web_search",
+            "model", "web_search", "openai_base_url", "model_catalog_json",
         ]
         for key in selectors {
             let old = before.roots[key]
