@@ -158,7 +158,7 @@ final class AppModel: AccountController, @MainActor ObservableObject {
         let wasManual = hasActiveManualConfiguration
         isSelectingConfiguration = true
         defer { isSelectingConfiguration = false }
-        let desktop = account.isManualConfiguration || wasManual ? selectionDesktop : nil
+        let desktop = account.isManualConfiguration || wasManual || id != activeAccountID ? selectionDesktop : nil
         do {
             // Validate before quitting. Apply only after the old client has exited,
             // so its shutdown cannot overwrite the new auth/configuration files.

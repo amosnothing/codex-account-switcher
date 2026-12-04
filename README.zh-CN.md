@@ -34,7 +34,7 @@
 
 <p align="center">由 <a href="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/about/creator/">刘朝 Zhao Liu (GitHub: liuzhao1225)</a> 创建的原项目 · <a href="https://x.com/liuzhao_666">X</a> · <a href="https://space.bilibili.com/1263732318">Bilibili</a></p>
 
-**本项目 Fork 自 [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher)，原项目由刘朝 Zhao Liu（liuzhao1225）创建。本 Fork 由 [amosnothing](https://github.com/amosnothing/codex-account-switcher) 在原项目基础上继续开发与维护，增加自定义 API、本地路由和配置管理等功能。感谢原作者的开源贡献。当前源码版本为 `1.0.0`。**
+**本项目 Fork 自 [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher)，原项目由刘朝 Zhao Liu（liuzhao1225）创建。本 Fork 由 [amosnothing](https://github.com/amosnothing/codex-account-switcher) 在原项目基础上继续开发与维护，增加自定义 API、本地路由和配置管理等功能。感谢原作者的开源贡献。当前源码版本为 `1.0.1`。**
 
 Codex Account Switcher 是一款免费开源的 macOS 与 Windows 原生多账号切换工具。通过浏览器登录保存你的个人、工作或授权客户账号后，即可在 macOS 菜单栏或 Windows 系统托盘中查看额度并安全切换。
 
@@ -46,7 +46,7 @@ macOS 添加、编辑手动配置只保存设置；选择手动配置时应用�
 - **macOS 本地路由**：兼容 Responses 与 Chat Completions 上游。Responses 请求透传；Chat Completions 服务通过格式转换接入 Codex，支持流式输出与工具调用。
 - **自动发现并同步模型**：选择手动配置时拉取上游模型列表，保留原始顺序；macOS 将其同步到 Codex 模型选择器，并以首个模型为默认值，无需在编辑器中填写模型 ID。
 - **复用原 OpenAI 会话**：原生 Responses 路由保留 `openai` Provider 身份，加载新连接配置后可在兼容的原会话中继续聊。
-- **保存与应用分开**：编辑不重启；选择手动配置，或从手动配置切回登录账号时，应用设置并重启 Codex。退出时可选择切回登录账号并重启、仅退出或取消。
+- **保存与应用分开**：编辑不重启；切换登录账号或选择手动配置时，应用设置并重启 Codex。重复选择当前登录账号不重启。退出时可选择切回登录账号并重启、仅退出或取消。
 - **更清晰的 Mac 账号列表**：当前选中账号使用实色头像、“当前账号”徽标、加粗边框和着色背景；移除了列表上方常驻的恢复提示横幅。
 - **恢复已保存的 Codex 登录**：macOS 可恢复进入手动配置前保存的浏览器登录与配置，保留手动 API 配置，便于之后再次使用。
 - **独立更新渠道**：两端客户端和发布脚本均指向本仓库。签名更新的发布条件见[版本发布说明](docs/platform-releases.md#fork-update-channel-100)。
@@ -74,11 +74,11 @@ macOS 添加、编辑手动配置只保存设置；选择手动配置时应用�
 
 ## 下载安装
 
-本分支尚未发布安装包，请按[本地开发](#本地开发)说明从源码构建。后续签名安装包与 SHA-256 校验值将发布到本仓库的 [Releases 页面](https://github.com/amosnothing/codex-account-switcher/releases)；`1.0.0` 当前表示源码版本。
+从本仓库的 [Releases 页面](https://github.com/amosnothing/codex-account-switcher/releases)下载 macOS ARM64 ZIP 和 SHA-256 校验文件。先退出旧版 Switcher，再替换 App。当前安装包为本地签名、未经 Apple 公证的手动安装版本，不启用自动更新；暂不提供 Windows 或 Intel Mac 安装包。也可按[本地开发](#本地开发)说明从源码构建。
 
 | 平台 | 系统要求 | 下载与安装 |
 | --- | --- | --- |
-| macOS | macOS 14+，Apple Silicon (arm64) | 当前从源码构建；后续发布 DMG 后，打开并拖入“应用程序” |
+| macOS | macOS 14+，Apple Silicon (arm64) | 从 Releases 下载 ZIP，解压并拖入“应用程序” |
 | Windows | Windows 10/11，x64 | 当前从源码构建；后续发布的 EXE 包含 .NET 与 Swift 运行时 |
 
 ## 核心功能
@@ -86,7 +86,7 @@ macOS 添加、编辑手动配置只保存设置；选择手动配置时应用�
 | 功能 | 说明 |
 | --- | --- |
 | **浏览器登录与一键登记** | 支持标准 Codex 浏览器登录添加新账号，或直接登记当前 `~/.codex/auth.json` 登录状态。 |
-| **安全切号与自动回滚** | 原子写入目标凭证并校验身份，验证失败恢复原账号。macOS 选择手动配置或从手动配置切回登录账号时重启 Desktop；Windows 保留重启切换流程。 |
+| **安全切号与自动回滚** | 原子写入目标凭证并校验身份，验证失败恢复原账号。macOS 切换登录账号或选择手动配置时重启 Desktop；Windows 保留重启切换流程。 |
 | **额度与重置次数展示** | 默认展示 7 天额度，可选开启精确 5 小时额度行，支持自定义状态栏/托盘显示窗口（5 小时或 7 天）、剩余 reset 次数与低额度本机提醒阈值。 |
 | **双端实时订阅状态** | macOS 与 Windows 均支持从订阅服务刷新真实有效至日期、自动续费与欠费状态，并在非活动账号遇到 401 时安全续期令牌。 |
 | **到期前自动消费 reset** | 可选开启自动化，在 `codexRateLimits` reset 到期前 10、5、1 分钟检查并自动消费，采用有界抗损坏的本地 `auto-reset.jsonl` 日志。 |
