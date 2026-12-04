@@ -437,16 +437,25 @@ open class AccountController {
     }
 
     open func switchAccount(to id: UUID) async {
+        await switchAccount(to: id, reapplyCurrent: false)
+    }
+
+    public func switchAccount(to id: UUID, reapplyCurrent: Bool) async {
         guard !isMutating, !isAddingAccount else { return }
         isMutating = true
         defer { isMutating = false; refreshWeeklyUsage() }
         visibleError = nil
         do {
             let target = try await store.profile(id: id)
-            if target.isManualConfiguration { try await validateManualConfiguration(id: id) }
+            if target.isManualConfiguration {
+                let models = try await validateManualConfiguration(id: id)
+                if target.resolvedConnectionMode == .direct {
+                    try await store.saveManualModelCatalog(id: id, models: models)
+                }
+            }
             try await cancelUsageRefresh()
             try await syncActiveIdentity()
-            guard id != activeAccountID else { return }
+            guard id != activeAccountID || reapplyCurrent else { return }
             try await switchService.switchAccount(to: id)
             let registry = try await store.loadRegistry()
             withBatchedUpdates {
@@ -498,7 +507,7 @@ open class AccountController {
         }
     }
 
-    public func addManualConfiguration(name: String, domain: String, key: String, modelID: String? = nil, upstreamAPIFormat: UpstreamAPIFormat? = nil) async throws {
+    public func addManualConfiguration(name: String, domain: String, key: String, modelID: String? = nil, upstreamAPIFormat: UpstreamAPIFormat? = nil, connectionMode: ManualConnectionMode? = nil, compatibleOpenAISessions: Bool? = nil) async throws {
         guard !isMutating, !isAddingAccount else { throw AccountStoreError.accountOperationInProgress }
         isMutating = true
         defer { isMutating = false }
@@ -506,7 +515,7 @@ open class AccountController {
             name: name, domain: domain, key: key, modelID: modelID)
         _ = try await manualConfigurationClient.fetchModels(domain: input.baseURL, key: input.key)
         try Task.checkCancellation()
-        try await store.addManualConfiguration(name: name, domain: domain, key: key, modelID: modelID, upstreamAPIFormat: upstreamAPIFormat)
+        try await store.addManualConfiguration(name: name, domain: domain, key: key, modelID: modelID, upstreamAPIFormat: upstreamAPIFormat, connectionMode: connectionMode, compatibleOpenAISessions: compatibleOpenAISessions)
         let registry = try await store.loadRegistry()
         withBatchedUpdates {
             apply(registry)
@@ -514,17 +523,18 @@ open class AccountController {
         }
     }
 
-    private func validateManualConfiguration(id: UUID) async throws {
+    private func validateManualConfiguration(id: UUID) async throws -> [String] {
         let details = try await store.manualConfigurationDetails(id: id)
         guard let domain = details.profile.apiBaseURL else {
             throw ManualConfigurationError.invalidInput
         }
-        _ = try await manualConfigurationClient.fetchModels(domain: domain, key: details.key)
+        let models = try await manualConfigurationClient.fetchModels(domain: domain, key: details.key)
         try Task.checkCancellation()
         let latest = try await store.manualConfigurationDetails(id: id)
         guard latest.profile == details.profile, latest.key == details.key else {
             throw ManualConfigurationError.staleConfiguration
         }
+        return models
     }
 
     public func restoreOfficialAccount() async throws {
@@ -548,14 +558,14 @@ open class AccountController {
 
     open func updateManualConfiguration(id: UUID, name: String, domain: String, key: String,
         modelID: String?, upstreamAPIFormat: UpstreamAPIFormat, note: String? = nil,
-        expected: ManualConfigurationDetails? = nil) async throws {
+        expected: ManualConfigurationDetails? = nil, connectionMode: ManualConnectionMode? = nil, compatibleOpenAISessions: Bool? = nil, appliesToActiveConfiguration: Bool = true) async throws {
         guard !isMutating, !isAddingAccount else { throw AccountStoreError.accountOperationInProgress }
         isMutating = true
         defer { isMutating = false }
         try await cancelUsageRefresh()
         try await syncActiveIdentity()
         try await store.updateManualConfiguration(id: id, name: name, domain: domain, key: key,
-            modelID: modelID, upstreamAPIFormat: upstreamAPIFormat, note: note, expected: expected)
+            modelID: modelID, upstreamAPIFormat: upstreamAPIFormat, note: note, expected: expected, connectionMode: connectionMode, compatibleOpenAISessions: compatibleOpenAISessions, appliesToActiveConfiguration: appliesToActiveConfiguration)
         let registry = try await store.loadRegistry()
         withBatchedUpdates { apply(registry); visibleError = nil }
     }
@@ -610,7 +620,7 @@ open class AccountController {
         } catch { reportError(error) }
     }
 
-    public func removeAccount(id: UUID) async {
+    open func removeAccount(id: UUID) async {
         guard !isMutating, !isAddingAccount else { return }
         isMutating = true
         defer { isMutating = false; refreshWeeklyUsage() }

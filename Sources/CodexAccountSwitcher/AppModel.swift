@@ -5,6 +5,12 @@ import ServiceManagement
 import AppKit
 import UserNotifications
 
+enum ManualQuitChoice {
+    case cancel
+    case quit
+    case restoreAndRestart
+}
+
 enum LaunchAtLoginState: Equatable {
     case disabled
     case enabled
@@ -36,27 +42,35 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     @Published private(set) var launchAtLoginState: LaunchAtLoginState = .disabled
     @Published private(set) var recoveryNotice: String?
     private var routing: LocalRoutingCoordinator?
+    private var selectionDesktop: (any DesktopControlling)?
+    private let selectionModelClient: any ModelListFetching
+    @Published private var isSelectingConfiguration = false
     @Published private var isEditingManualConfiguration = false { didSet { onSettledChange?() } }
     private var didCheckLegacyRoute = false
     private var routingPrepared = false
     private var routingPreparation: Task<Void, Never>?
+    var hasActiveManualConfiguration: Bool {
+        routingTarget != nil || accounts.contains { $0.id == activeAccountID && $0.isManualConfiguration }
+    }
     var routingTarget: AccountProfile? { routing?.target }
-    var isRoutingBusy: Bool { isEditingManualConfiguration || (routing?.isBusy ?? false) }
+    var isRoutingBusy: Bool { isSelectingConfiguration || isEditingManualConfiguration || (routing?.isBusy ?? false) }
     var displayedRemainingPercent: Int? { routingTarget == nil ? activeRemainingPercent : nil }
     var displayedActiveAccountID: UUID? { routingTarget?.id ?? activeAccountID }
     var onSettledChange: (@MainActor () -> Void)?
 
-    override init(store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
-                  subscriptionClient: (any SubscriptionClient)? = nil) {
-        super.init(store: store, codex: codex, switchService: switchService, subscriptionClient: subscriptionClient)
+    init(store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
+                  subscriptionClient: (any SubscriptionClient)? = nil, desktop: (any DesktopControlling)? = nil, manualConfigurationClient: any ModelListFetching = ModelListClient()) {
+        selectionModelClient = manualConfigurationClient
+        selectionDesktop = desktop
+        super.init(store: store, codex: codex, switchService: switchService, subscriptionClient: subscriptionClient, manualConfigurationClient: manualConfigurationClient)
         onWillChange = { [weak self] in self?.objectWillChange.send() }
         onChange = { [weak self] in self?.onSettledChange?() }
         refreshLaunchAtLoginStatus()
     }
 
     convenience init(store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
-                     routing: LocalRoutingCoordinator) {
-        self.init(store: store, codex: codex, switchService: switchService)
+                     routing: LocalRoutingCoordinator, desktop: (any DesktopControlling)? = nil, manualConfigurationClient: any ModelListFetching = ModelListClient()) {
+        self.init(store: store, codex: codex, switchService: switchService, desktop: desktop, manualConfigurationClient: manualConfigurationClient)
         self.routing = routing
     }
 
@@ -67,7 +81,7 @@ final class AppModel: AccountController, @MainActor ObservableObject {
             store: store,
             codex: codex,
             switchService: SwitchService(desktop: DesktopController(), store: store, codex: CredentialIdentity(), restartDesktop: false),
-            subscriptionClient: LiveSubscriptionClient()
+            subscriptionClient: LiveSubscriptionClient(), desktop: DesktopController()
         )
         let routing = LocalRoutingCoordinator(store: store, beforeUpdatingProfile: { home in
             try await codex.stopUsageSession(profileHome: home)
@@ -115,7 +129,7 @@ final class AppModel: AccountController, @MainActor ObservableObject {
         if !didCheckLegacyRoute, routing != nil {
             didCheckLegacyRoute = true
             if routingTarget == nil, let active = accounts.first(where: { $0.id == activeAccountID }),
-               active.isManualConfiguration {
+               active.isManualConfiguration, active.resolvedConnectionMode == .routing {
                 await startRouting(to: active.id)
             }
         }
@@ -140,64 +154,73 @@ final class AppModel: AccountController, @MainActor ObservableObject {
 
     override func switchAccount(to id: UUID) async {
         guard !isRoutingBusy, !isMutating, !isAddingAccount else { return }
-        if let account = accounts.first(where: { $0.id == id }), account.isManualConfiguration {
-            guard routing != nil else { reportError(ManualConfigurationError.requiresRouting); return }
-            await startRouting(to: id)
-            return
+        guard let account = accounts.first(where: { $0.id == id }) else { return }
+        let wasManual = hasActiveManualConfiguration
+        isSelectingConfiguration = true
+        defer { isSelectingConfiguration = false }
+        let desktop = account.isManualConfiguration || wasManual ? selectionDesktop : nil
+        do {
+            // Validate before quitting. Apply only after the old client has exited,
+            // so its shutdown cannot overwrite the new auth/configuration files.
+            if account.isManualConfiguration && account.resolvedConnectionMode == .routing {
+                guard let routing else { throw ManualConfigurationError.requiresRouting }
+                try await routing.validateTarget(to: id)
+            } else if account.isManualConfiguration {
+                let details = try await manualConfigurationDetails(id: id)
+                _ = try await selectionModelClient.fetchModels(domain: details.profile.apiBaseURL ?? "", key: details.key)
+                let latest = try await manualConfigurationDetails(id: id)
+                guard details.profile == latest.profile, details.key == latest.key else {
+                    throw ManualConfigurationError.staleConfiguration
+                }
+            }
+            if let desktop { try await desktop.closeDesktop() }
+        } catch { reportError(error); return }
+
+        var failure: (any Error)?
+        do {
+            if account.isManualConfiguration && account.resolvedConnectionMode == .routing {
+                guard let routing else { throw ManualConfigurationError.requiresRouting }
+                try await routing.route(to: id)
+                visibleError = nil
+            } else {
+                if !account.isManualConfiguration && wasManual {
+                    try await performOfficialRecovery()
+                }
+                if let routing, routing.target != nil { try await routing.stop() }
+                await super.switchAccount(to: id, reapplyCurrent: account.isManualConfiguration)
+                if let error = visibleError { throw error }
+            }
+        } catch { failure = error }
+        if let desktop {
+            do { try await desktop.reopenDesktop() }
+            catch {
+                let prior = failure.map { $0.localizedDescription + " " } ?? ""
+                failure = OperationError.stage(.reopenDesktop,
+                    NSError(domain: "SwitcherSelection", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: prior + error.localizedDescription]))
+            }
         }
-        if let routing, routing.target != nil {
-            do { try await routing.stop() }
-            catch { reportError(error); return }
-        }
-        await super.switchAccount(to: id)
-        if activeAccountID == id { recoveryNotice = text("manual_restart_required") }
+        if let failure { reportError(failure) }
+        else { visibleError = nil; recoveryNotice = nil }
     }
 
     override func updateManualConfiguration(id: UUID, name: String, domain: String, key: String,
         modelID: String?, upstreamAPIFormat: UpstreamAPIFormat, note: String? = nil,
-        expected: ManualConfigurationDetails? = nil) async throws {
+        expected: ManualConfigurationDetails? = nil, connectionMode: ManualConnectionMode? = nil,
+        compatibleOpenAISessions: Bool? = nil, appliesToActiveConfiguration: Bool = true) async throws {
         guard !isRoutingBusy, !isMutating, !isAddingAccount else { throw AccountStoreError.accountOperationInProgress }
-        let previous = try await manualConfigurationDetails(id: id)
-        _ = try ManualAPIConfiguration(name: name, domain: domain, key: key, modelID: modelID)
-        if let expected, expected.profile != previous.profile || expected.key != previous.key {
-            throw ManualConfigurationError.staleConfiguration
-        }
-        if activeAccountID == id && routingTarget == nil && upstreamAPIFormat == .chatCompletions {
-            throw ManualConfigurationError.activeDirectFormat
-        }
         isEditingManualConfiguration = true
         defer { isEditingManualConfiguration = false }
-        let editsActiveDirect = activeAccountID == id && routingTarget == nil
-        var saved = false
-        do {
-            try await super.updateManualConfiguration(id: id, name: name, domain: domain, key: key,
-                modelID: modelID, upstreamAPIFormat: upstreamAPIFormat, note: note, expected: expected)
-            saved = true
-            if routingTarget?.id == id, let routing {
-                try await routing.route(to: id)
-            }
-        } catch {
-            let original = error
-            do {
-                if saved {
-                    let profile = previous.profile
-                    try await super.updateManualConfiguration(id: id, name: profile.displayName,
-                        domain: profile.apiBaseURL ?? "", key: previous.key, modelID: profile.modelID,
-                        upstreamAPIFormat: profile.upstreamAPIFormat ?? .responses, note: profile.note ?? "")
-                    if routingTarget?.id == id { try await routing?.stop() }
-                }
-            } catch {
-                throw NSError(domain: "CodexAccountSwitcher.Configuration", code: 4, userInfo: [
-                    NSLocalizedDescriptionKey: "\(original.localizedDescription) Recovery failed: \(error.localizedDescription)",
-                ])
-            }
-            throw original
-        }
-        if editsActiveDirect { recoveryNotice = text("manual_restart_required") }
+        try await super.updateManualConfiguration(
+            id: id, name: name, domain: domain, key: key, modelID: modelID,
+            upstreamAPIFormat: upstreamAPIFormat, note: note, expected: expected,
+            connectionMode: connectionMode, compatibleOpenAISessions: compatibleOpenAISessions,
+            appliesToActiveConfiguration: false)
+        recoveryNotice = text("manual_saved_select_to_apply")
     }
 
     func repairManualConfiguration(id: UUID) async {
-        await startRouting(to: id)
+        await switchAccount(to: id)
     }
 
     func recoverCodexAccount() async {
@@ -215,8 +238,29 @@ final class AppModel: AccountController, @MainActor ObservableObject {
         recoveryNotice = text("official_account_restored")
     }
 
-    func prepareForTermination() async -> Bool {
-        guard !isRoutingBusy, !isMutating else { return false }
+    override func removeAccount(id: UUID) async {
+        if let account = accounts.first(where: { $0.id == id }), account.isManualConfiguration,
+           id == displayedActiveAccountID {
+            guard let browser = accounts.first(where: { !$0.isManualConfiguration }) else {
+                reportError(CodexClientError.loginFailed(text("manual_delete_needs_login")))
+                return
+            }
+            await switchAccount(to: browser.id)
+            guard visibleError == nil, !hasActiveManualConfiguration else { return }
+        }
+        await super.removeAccount(id: id)
+    }
+
+    func prepareForTermination(choice: ManualQuitChoice = .quit) async -> Bool {
+        guard !isRoutingBusy, !isMutating, choice != .cancel else { return false }
+        if choice == .restoreAndRestart && hasActiveManualConfiguration {
+            guard let browser = accounts.first(where: { !$0.isManualConfiguration }) else {
+                reportError(CodexClientError.loginFailed(text("manual_recovery_needs_login")))
+                return false
+            }
+            await switchAccount(to: browser.id)
+            guard visibleError == nil, !hasActiveManualConfiguration else { return false }
+        }
         cancelAddingAccount()
         stopBackgroundUsageRefresh()
         await waitForWeeklyUsageRefresh()

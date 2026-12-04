@@ -197,7 +197,7 @@ struct MenuBarPopover: View {
         VStack(spacing: 6) {
             ForEach(accounts) { account in
                 Button {
-                    if account.id == model.displayedActiveAccountID {
+                    if account.id == model.displayedActiveAccountID && !account.isManualConfiguration {
                         NSApp.keyWindow?.close()
                     } else {
                         page = .confirmSwitch(account)
@@ -263,8 +263,8 @@ private struct SwitchConfirmationPage: View {
                 }
                 Text(
                     model.text(
-                        account.isManualConfiguration
-                            ? (model.routingTarget == nil ? "routing_enable_body" : "routing_hot_switch_body") : "switch_body")
+                        account.isManualConfiguration || model.hasActiveManualConfiguration
+                            ? "manual_switch_body" : "switch_body")
                 )
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)

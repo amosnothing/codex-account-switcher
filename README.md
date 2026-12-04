@@ -38,7 +38,7 @@
 
 Codex Account Switcher is a free, open-source native app for managing multiple authorized Codex accounts on macOS and Windows. Add personal, work, or client accounts through browser sign-in once, then switch accounts from the macOS menu bar or Windows system tray.
 
-On macOS, switching accounts, editing API configurations, and recovering a saved login leave Codex Desktop running. Restart Codex manually when a changed connection, model catalog, or API format needs to be loaded. Compatible routed providers can switch new requests without a restart. Windows retains its close-and-reopen Desktop handoff. Saved credentials and profiles stay on your computer.
+On macOS, adding or editing a manual configuration only saves it. Selecting a manual configuration applies it and restarts Codex Desktop. Automatic routing and OpenAI session compatibility are enabled by default; Responses configurations also support direct connections. Windows retains its close-and-reopen Desktop handoff. Saved credentials and profiles stay on your computer.
 
 ## What this fork adds in 1.0.0
 
@@ -46,7 +46,7 @@ On macOS, switching accounts, editing API configurations, and recovering a saved
 - **Responses and Chat Completions routing on macOS:** connect Codex through a loopback-only router. Responses requests pass through; Chat Completions providers are adapted to Codex's request format, including streaming and tool calls.
 - **Automatic model discovery:** fetch the upstream model list when selecting a manual configuration, preserve its order, synchronize Codex's model picker on macOS, and use the first model as the default. No manual model ID entry is needed in the Mac editor.
 - **Continue existing OpenAI threads:** native Responses routes retain the `openai` provider identity, so compatible original threads can resume after the new connection configuration is loaded.
-- **No automatic Codex restart on macOS:** configuration changes and recovery never close or reopen Desktop. Matching model lists and API formats support hot switching for new routed requests.
+- **Save separately from applying:** editing never restarts Codex. Selecting a manual configuration, or returning from one to a browser login, applies settings and restarts Codex. Quitting offers to restore a saved login and restart, quit only, or cancel.
 - **A clearer Mac account list:** a solid avatar, a “Current account” badge, a stronger border, and a tinted background identify the selected account. The persistent recovery notice above the list has been removed.
 - **Restore a saved Codex login:** return from a manual provider to previously saved browser credentials and configuration on macOS. Manual profiles remain saved for later use.
 - **An independent update channel:** both clients and release scripts target this fork's repository rather than upstream. Publishing signed updates requires the setup described in [Platform releases](docs/platform-releases.md#fork-update-channel-100).
@@ -59,7 +59,7 @@ On macOS, switching accounts, editing API configurations, and recovering a saved
 | Add and validate manual API configurations | Supported | Supported; direct Responses-compatible provider |
 | Edit an existing manual configuration | Full editor | Not exposed in the Windows UI |
 | Local routing, Chat Completions conversion, and model-picker synchronization | Supported | Not implemented |
-| Keep Codex Desktop open during switching and recovery | Supported | Existing Desktop restart handoff |
+| Restart on manual selection, never on edits | Supported | Existing Desktop restart handoff |
 | Strong selected-account styling described above | Supported | Existing Windows account list |
 
 ## Quick start with a manual provider (macOS)
@@ -68,7 +68,7 @@ On macOS, switching accounts, editing API configurations, and recovering a saved
 2. Enter a name, an API base URL or domain, and your API key; select **Responses** or **Chat Completions** to match the service.
 3. Save. Switcher checks the authenticated model-list endpoint before saving; adding a configuration does not activate it.
 4. Select the saved configuration in the account list and confirm. Switcher discovers its models and prepares local routing.
-5. Restart Codex manually for the first connection, and keep Switcher running while routing. You can hot-switch providers with identical model lists and API formats; other changes require another manual restart.
+5. Switcher restarts Codex when selected. Keep Switcher running during automatic routing. Direct mode supports Responses only and bypasses the local router.
 
 The provider must expose a compatible model-list endpoint. A successful model-list check does not verify generation permissions or available credit. API-key configurations do not show ChatGPT usage or subscription data. See the detailed sections below for editing, recovery, and protocol limitations.
 
@@ -86,7 +86,7 @@ This fork has not published installation packages yet. Build from source using t
 | Feature | Details |
 | --- | --- |
 | **Browser sign-in & local registration** | Add new accounts via Codex's browser login flow or register the currently active `~/.codex/auth.json` login. |
-| **Safe account handoff** | Atomically installs credentials and verifies the target identity, with rollback on failure. macOS leaves Desktop running and requires a manual restart to load changed credentials; Windows retains its restart handoff. |
+| **Safe account handoff** | Atomically installs credentials and verifies the target identity, with rollback on failure. macOS restarts Desktop when selecting a manual configuration or returning from one to a browser login; Windows retains its restart handoff. |
 | **Usage & reset tracking** | Displays 7-day usage by default, optional exact 5-hour usage, selectable status-bar/tray percentage window, remaining banked reset counts, and configurable low-usage notifications. |
 | **Live subscription dates** | Refreshes subscription validity, renewal, and delinquency details on both macOS and Windows, with inactive-account 401 token recovery and local caching. |
 | **Use resets before expiry** | Opt-in automation that checks and consumes expiring `codexRateLimits` reset credits across saved accounts 10, 5, and 1 minute before expiry, backed by a bounded crash-resilient local log. |
@@ -94,35 +94,37 @@ This fork has not published installation packages yet. Build from source using t
 
 ## Manual API configurations
 
-On macOS, switching, editing, and recovering configurations never closes or restarts Codex automatically. Restart Codex manually when configuration reload is needed; no persistent recovery banner is shown.
+On macOS, editing only saves settings; selecting applies them and restarts Codex. The current manual configuration can be selected again after editing. Confirmation warns that running tasks may be interrupted.
 
-In **Manage Accounts → Add Manual Configuration**, enter a configuration name, API base URL/domain, and API key. Save, then select it in the account list to switch. Windows direct configurations require OpenAI Responses compatibility. On macOS, choose a Responses or Chat Completions upstream; every manual configuration uses local routing. The Mac editor has no model picker or model ID field. On macOS, switching automatically discovers the current upstream models, preserves their order, and uses the first as the default; legacy pinned models are ignored. Bare domains use `https://domain/v1`; provide the full URL for other paths. Explicit HTTP URLs are supported for local services.
+In **Manage Accounts → Add Manual Configuration**, enter a configuration name, API base URL/domain, and API key. Save, then select it in the account list to switch. Windows direct configurations require OpenAI Responses compatibility. On macOS, choose a Responses or Chat Completions upstream; automatic routing is the default, with direct mode available for Responses. OpenAI session compatibility is checked by default and applies only to Responses; disabling it uses a separate provider identity. The Mac editor has no model picker or model ID field. Both connection modes discover upstream models on selection, synchronize the picker, and use the first as the default; legacy pinned models are ignored. Bare domains use `https://domain/v1`; provide the full URL for other paths. Explicit HTTP URLs are supported for local services.
 
 Discovery uses Bearer authentication and the OpenAI-compatible `/v1/models` endpoint, appending `/models` when a version segment already exists. Candidate URLs follow cc-switch’s compatibility-path fallback order, trying another URL only on HTTP 404/405. Both `data[].id` and `models[].slug` / `id` responses are supported, with cancellation and a 15-second timeout per request. Discovered IDs retain upstream order and are deduplicated.
 
-On Mac, the pencil action for a manual configuration opens the full editor for its name, URL, masked key, upstream format, and note. No deletion or recreation is needed; profile identity, creation time, and ordering are retained. Inactive edits only update saved data. Routed edits affect new requests; changes to the model list or API format require restarting Codex manually. Stale editors cannot overwrite newer configurations, and failed saves roll back. Legacy direct configurations migrate to routing on startup. Exiting restores the previous Codex login or signed-out state, never a manual API direct connection.
+On Mac, the pencil action for a manual configuration opens the full editor for its name, URL, masked key, upstream format, and note. No deletion or recreation is needed; profile identity, creation time, and ordering are retained. All edits only update saved data. Select the configuration afterward to apply it and restart Codex. Stale editors cannot overwrite newer configurations, and failed saves roll back. Legacy profiles without a connection mode default to routing; explicitly direct profiles retain their mode. Exiting restores the previous Codex login or signed-out state, never a manual API direct connection.
 
 Keys stay in private local `auth.json` files and never appear in account metadata or UI snapshots. Adding a configuration does not activate it. Before saving a new configuration and before each manual switch to it (including local routing), Switcher makes a fresh authenticated model-list request to check API connectivity and the authentication response. Failure, timeout, or cancellation prevents saving/switching and leaves Desktop open. This requires a model-list endpoint; it does not send a generation request or verify generation permissions or available credits. Switching updates both credentials and `config.toml`, temporarily overriding root provider, login method, credential storage, and default profile selectors while retaining other settings. Switching back restores the original configuration. API configurations do not poll ChatGPT usage/subscriptions or consume reset credits.
 
-Windows and legacy direct configurations use private `manual-config-state.json`. macOS routing uses `routing-state.json` and `routing-model-catalog.json`. When `config.toml` is edited while an API configuration is active, normal switching retains unrelated settings, comments, and user model changes, restoring only the overlaid login selectors and removing the temporary provider. Switching also accepts an already removed temporary provider. Conflicting provider or login-selector edits still stop switching to protect those changes. The Codex login recovery feature below can back up and replace the damaged configuration. Unsupported complex provider syntax fails explicitly without replacing the existing configuration. Existing terminal sessions and explicit command-line/environment overrides retain Codex's normal precedence.
+Direct configurations use private `manual-config-state.json`. macOS routing uses `routing-state.json` and `routing-model-catalog.json`. When `config.toml` is edited while an API configuration is active, normal switching retains unrelated settings, comments, and user model changes, restoring only the overlaid login selectors and removing the temporary provider. Switching also accepts an already removed temporary provider. Conflicting provider or login-selector edits still stop switching to protect those changes. The Codex login recovery feature below can back up and replace the damaged configuration. Unsupported complex provider syntax fails explicitly without replacing the existing configuration. Existing terminal sessions and explicit command-line/environment overrides retain Codex's normal precedence.
+
+Deleting a configuration removes its local credentials directory, caches, and related recovery snapshots. Deleting an active manual configuration first switches to a saved Codex login and restarts Codex; without a saved login, deletion is blocked with a clear explanation.
 
 ## Continue an existing OpenAI thread (macOS Responses)
 
-Manual **Responses** configurations retain Codex's built-in `openai` provider identity and
+Manual **Responses** configurations with **Reuse OpenAI sessions** checked retain Codex's built-in `openai` provider identity and
 connect to the local router through `openai_base_url`. Switching to a compatible API no
 longer assigns a random `switcher_*` provider to the connection. Existing thread files
 are neither rewritten nor copied.
 
 1. Select **Responses** for a provider that supports the original thread's model, Responses inputs, and tool calls.
-2. Activate the configuration. On first use, or after upgrading an older route, reopen Codex manually so it loads the new connection settings.
-3. Open the original OpenAI thread and continue chatting. Routed providers with identical model lists and formats still support hot switching.
+2. Activate the configuration. Switcher restarts Codex to load the connection settings.
+3. Open the original OpenAI thread and continue chatting. Selection reloads the connection and model settings.
 
 The router requests HTTP/SSE fallback when the built-in provider attempts a WebSocket
 handshake, allowing Codex to send full conversation input. Messages, assistant replies,
 and tool-call records are forwarded unchanged. This path was verified with Codex CLI
 `0.165.0` and local fixtures, including resuming the same thread ID after changing endpoints
 and checking its history. An already-running client may cache its old connection;
-provider continuity does not reload that client automatically, and Switcher never restarts it.
+selecting a manual configuration restarts Codex, while saving edits does not.
 
 Provider identity does not migrate upstream-owned state. Encrypted reasoning, compacted
 context, and response IDs stored only on the previous service still require compatibility
@@ -139,11 +141,11 @@ Recovery requires a locally saved valid browser login. Expired or revoked creden
 
 ## Mac local routing
 
-Manual configurations support Responses and Chat Completions upstreams. Select any manual configuration in the account list to start routing automatically. The editor has no model selection controls. Switcher installs a complete custom model catalog through `model_catalog_json`, preserving upstream IDs and order without mixing in bundled models. Supported requested models are forwarded; stale models from previous upstreams automatically use the current first-listed model. Restart Codex Desktop manually to use a loopback-only (`127.0.0.1`) router; Switcher never closes or restarts it during configuration changes or recovery. Upstream API keys remain in Switcher's private credentials; Codex receives a random local access credential.
+Manual configurations support Responses and Chat Completions upstreams. Select a configuration using automatic routing in the account list to start its local router. The editor has no model selection controls. Switcher installs a complete custom model catalog through `model_catalog_json`, preserving upstream IDs and order without mixing in bundled models. Supported requested models are forwarded; stale models from previous upstreams automatically use the current first-listed model. Selection restarts Codex Desktop to use the loopback-only (`127.0.0.1`) router; editing only saves changes. Upstream API keys remain in Switcher's private credentials; Codex receives a random local access credential.
 
-Switches with identical model lists and API formats hot-swap new requests. A changed model list or API format requires a manual Desktop restart to refresh its picker and compatibility settings; existing CLI sessions must restart. Chat conversion temporarily disables Codex built-in web search and supports text, images, function/custom tools, JSON, and SSE. Unsupported Responses-only inputs, built-in tools, and server-side compaction fail explicitly. Native Responses is passed through. Continuation history is memory-only, bounded to 64 entries / 8 MiB; missing history requires resending the full conversation.
+Selecting a routed configuration applies its settings and restarts Desktop; existing CLI sessions must restart. Chat conversion temporarily disables Codex built-in web search and supports text, images, function/custom tools, JSON, and SSE. Unsupported Responses-only inputs, built-in tools, and server-side compaction fail explicitly. Native Responses is passed through. Continuation history is memory-only, bounded to 64 entries / 8 MiB; missing history requires resending the full conversation.
 
-**Return to Direct** restores the original account and configuration. Keep Switcher running during routing. Normal exit restores direct files and retains routing preference for the next launch; existing Codex clients must restart after exit to load the direct endpoint. Private `routing-state.json` includes original credentials: do not share it. External edits during active routing are protected; direct edits made while Switcher is closed become the next restoration baseline. After a forced exit, reopen Switcher to reconnect or return to direct mode.
+**Return to Direct** restores the original account and configuration. Keep Switcher running during routing. On exit, choose to restore a saved Codex login and restart, quit only, or cancel. Quit only restores baseline files and retains routing preference for the next launch; existing Codex clients must restart after exit to load the direct endpoint. Private `routing-state.json` includes original credentials: do not share it. External edits during active routing are protected; direct edits made while Switcher is closed become the next restoration baseline. After a forced exit, reopen Switcher to reconnect or return to direct mode.
 
 This is a Codex-specific local router, with a 32 MiB request-body limit and up to eight concurrent connections. It does not expose LAN access or implement cc-switch's aggregation, multi-app routing, or automatic failover.
 

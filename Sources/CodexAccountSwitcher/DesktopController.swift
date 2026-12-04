@@ -12,7 +12,7 @@ enum DesktopControllerError: LocalizedError, Sendable {
         case .quitRequestFailed:
             "Codex Desktop rejected the quit request."
         case .didNotExit:
-            "Codex Desktop did not finish quitting within 30 seconds. Finish or stop active tasks and close Desktop, then switch again. The account has not changed."
+            "Codex Desktop did not finish quitting within 30 seconds. Finish or stop active tasks and close Desktop, then switch again. Reopen Codex manually if it exits later."
         case .reopenFailed:
             "Codex Desktop could not be reopened. Open it manually to continue."
         }

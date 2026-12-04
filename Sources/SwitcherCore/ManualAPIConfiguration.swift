@@ -28,7 +28,7 @@ public enum ManualConfigurationError: LocalizedError, Equatable {
             return
                 "This configuration is still the direct account. Switch to another direct account before changing it to Chat Completions, which requires routing."
         case .requiresRouting:
-            return "Manual API configurations require local routing."
+            return "Chat Completions requires automatic routing. Direct connections support Responses only."
         case .invalidModel:
             return "Enter a nonempty model ID without control characters (up to 512 characters)."
         case .unsupportedConfig:
@@ -101,12 +101,14 @@ public struct ManualAPIConfiguration: Sendable {
 
     static func config(original: Data?, profile: AccountProfile, disablesWebSearch: Bool = false,
                        clearsModel: Bool = false, modelCatalogPath: String? = nil,
-                       usesOpenAIProvider: Bool = false) throws -> Data {
+                       usesOpenAIProvider: Bool = false, defaultModel: String? = nil) throws -> Data {
         guard profile.upstreamAPIFormat != .chatCompletions else { throw ManualConfigurationError.requiresRouting }
         guard let baseURL = profile.apiBaseURL else { throw ManualConfigurationError.invalidInput }
         guard let text = String(data: original ?? Data(), encoding: .utf8) else {
             throw ManualConfigurationError.unsupportedConfig
         }
+        let effectiveModel = defaultModel ?? profile.modelID
+        if let effectiveModel, !validModelID(effectiveModel) { throw ManualConfigurationError.invalidModel }
         // Preserve unrelated TOML verbatim, including multiline strings and arrays.
         // Only simple root selector assignments are removed; ambiguous forms fail closed.
         var body: [String] = []
@@ -126,10 +128,10 @@ public struct ManualAPIConfiguration: Sendable {
                     let key = rawKey.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
                     let selectors =
                         ["model_provider", "profile", "cli_auth_credentials_store", "forced_login_method"]
-                        + (profile.modelID == nil && !clearsModel ? [] : ["model"])
+                        + (effectiveModel == nil && !clearsModel ? [] : ["model"])
                         + (disablesWebSearch ? ["web_search"] : [])
                         + (modelCatalogPath == nil ? [] : ["model_catalog_json"])
-                        + (usesOpenAIProvider ? ["openai_base_url"] : [])
+                        + (usesOpenAIProvider || profile.compatibleOpenAISessions == true ? ["openai_base_url"] : [])
                     if selectors.contains(key) {
                         let value = trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
                         guard
@@ -192,9 +194,9 @@ public struct ManualAPIConfiguration: Sendable {
             return String(decoding: try encoder.encode(value), as: UTF8.self)
         }
         let modelLine =
-            (try profile.modelID.map { "model = \(try literal($0))\n" } ?? "")
+            (try effectiveModel.map { "model = \(try literal($0))\n" } ?? "")
             + (disablesWebSearch ? "web_search = \"disabled\"\n" : "")
-        if usesOpenAIProvider {
+        if usesOpenAIProvider || profile.compatibleOpenAISessions == true {
             // Keep official threads in the same provider namespace. Endpoint overrides
             // belong at the root; redefining model_providers.openai is ignored by Codex.
             return Data(

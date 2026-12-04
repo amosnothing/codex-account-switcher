@@ -8,6 +8,8 @@ final class ManualConfigurationDraft: ObservableObject {
     @Published var name = ""
     @Published var note = ""
     private(set) var loadedDetails: ManualConfigurationDetails?
+    @Published var connectionMode: ManualConnectionMode = .routing
+    @Published var compatibleOpenAISessions = true
     @Published var format: UpstreamAPIFormat = .responses
     @Published var domain = "" {
         didSet { if domain != oldValue { invalidateModels() } }
@@ -71,6 +73,8 @@ final class ManualConfigurationDraft: ObservableObject {
         name = profile.displayName
         note = profile.note ?? ""
         format = profile.upstreamAPIFormat ?? .responses
+        connectionMode = profile.resolvedConnectionMode
+        compatibleOpenAISessions = profile.reusesOpenAISessions
         selectedModel = ""
         loadedDetails = details
     }
@@ -133,6 +137,19 @@ struct ManualConfigurationForm: View {
                         Text("Responses").tag(UpstreamAPIFormat.responses)
                         Text("Chat Completions").tag(UpstreamAPIFormat.chatCompletions)
                     }
+                    Picker(model.text("connection_mode"), selection: $draft.connectionMode) {
+                        Text(model.text("connection_automatic_routing")).tag(ManualConnectionMode.routing)
+                        if draft.format == .responses {
+                            Text(model.text("connection_direct")).tag(ManualConnectionMode.direct)
+                        }
+                    }
+                    .onChange(of: draft.format) { _, format in
+                        if format == .chatCompletions { draft.connectionMode = .routing }
+                    }
+                    Toggle(model.text("compatible_openai_sessions"), isOn: $draft.compatibleOpenAISessions)
+                        .disabled(draft.format == .chatCompletions)
+                    Text(model.text("compatible_openai_sessions_hint"))
+                        .font(.caption).foregroundStyle(.secondary)
                     if draft.format == .chatCompletions {
                         Text(model.text("chat_requires_routing")).font(.caption).foregroundStyle(.secondary)
                     }
@@ -167,11 +184,13 @@ struct ManualConfigurationForm: View {
                                 try await model.updateManualConfiguration(
                                     id: editingID, name: draft.name,
                                     domain: draft.domain, key: draft.key, modelID: nil,
-                                    upstreamAPIFormat: draft.format, note: draft.note, expected: draft.loadedDetails)
+                                    upstreamAPIFormat: draft.format, note: draft.note, expected: draft.loadedDetails,
+                                    connectionMode: draft.connectionMode, compatibleOpenAISessions: draft.compatibleOpenAISessions)
                             } else {
                                 try await model.addManualConfiguration(
                                     name: draft.name, domain: draft.domain,
-                                    key: draft.key, modelID: nil, upstreamAPIFormat: draft.format)
+                                    key: draft.key, modelID: nil, upstreamAPIFormat: draft.format,
+                                    connectionMode: draft.connectionMode, compatibleOpenAISessions: draft.compatibleOpenAISessions)
                             }
                             draft.clearSensitiveData()
                             onBack()
