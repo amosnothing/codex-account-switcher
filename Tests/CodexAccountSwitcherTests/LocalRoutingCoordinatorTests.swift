@@ -64,6 +64,11 @@ struct LocalRoutingCoordinatorTests {
         #expect(!config.contains("one-z"))
         let catalog = try Data(contentsOf: await store.routingModelCatalogURL)
         #expect(!String(decoding: catalog, as: UTF8.self).contains("one-z"))
+        let object = try #require(JSONSerialization.jsonObject(with: catalog) as? [String: Any])
+        let routedModel = try #require((object["models"] as? [[String: Any]])?.first)
+        let reasoningLevels = try #require(routedModel["supported_reasoning_levels"] as? [[String: String]])
+        #expect(reasoningLevels.map { $0["effort"] } == ["low", "medium", "high", "xhigh", "max"])
+        #expect(reasoningLevels.allSatisfy { $0["description"]?.isEmpty == false })
         try await router.stop()
     }
 
@@ -173,6 +178,9 @@ struct LocalRoutingCoordinatorTests {
 
 private struct RoutingValidationFixture: ModelListFetching {
     func fetchModels(domain: String, key: String) async throws -> [String] { ["test-model"] }
+    func fetchDetailedModelCatalog(domain: String, key: String) async throws -> [RoutedModel] {
+        [RoutedModel(id: "test-model", reasoningLevels: [.low, .medium, .high, .xhigh, .max])]
+    }
 }
 
 private struct DomainModels: ModelListFetching {

@@ -25,6 +25,14 @@ struct ModelListClientTests {
         #expect(request.timeoutInterval == 15)
     }
 
+    @Test func preservesSupportedReasoningLevelsFromModelCatalog() async throws {
+        let client = ModelListClient { request in
+            try response(request, body: #"{"data":[{"id":"gpt-6.1-sol","supported_reasoning_levels":["low","medium","high","xhigh","max","none"]}]}"#)
+        }
+        let catalog = try await client.fetchDetailedModelCatalog(domain: "example.test", key: "key")
+        #expect(catalog == [RoutedModel(id: "gpt-6.1-sol", reasoningLevels: [.low, .medium, .high, .xhigh, .max])])
+    }
+
     @Test func supportsCodexCatalogAndIgnoresMalformedEntries() async throws {
         let client = ModelListClient { request in
             try response(

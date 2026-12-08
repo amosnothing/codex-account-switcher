@@ -938,8 +938,10 @@ public actor AccountStore: AccountStoring {
     }
 
     public func beginRoutingConfiguration(targetID: UUID, port: UInt16, token: String,
-                                          defaultModel: String? = nil, models: [String]? = nil) throws {
-        if let models { _ = try RoutedModelCatalog.data(models: models) }
+                                          defaultModel: String? = nil, models: [String]? = nil,
+                                          modelCatalog: [RoutedModel]? = nil) throws {
+        if let modelCatalog { _ = try RoutedModelCatalog.data(models: modelCatalog) }
+        else if let models { _ = try RoutedModelCatalog.data(models: models) }
         try rememberOfficialAccount()
         guard try routingConfigurationState() == nil else { throw AccountStoreError.accountOperationInProgress }
         let upstream = try routingUpstreamCredential(id: targetID)
@@ -960,8 +962,12 @@ public actor AccountStore: AccountStoring {
             modelIDs: models, defaultModel: models?.first ?? defaultModel ?? upstream.model,
             usesOpenAIProvider: upstream.format == .responses && upstream.reusesOpenAISessions, upstreamFormat: upstream.format, port: port, token: token,
             originalCredential: credential, originalConfig: config, installedCredential: auth, installedConfig: generated)
+        if let models, let modelCatalog, modelCatalog.map(\.id) != models {
+            throw ModelListError.invalidResponse
+        }
         try replaceRoutingFiles(config: generated, credential: auth, state: state,
-            registry: baseline.registry, clearsManualConfiguration: baseline.registry != nil)
+            registry: baseline.registry, clearsManualConfiguration: baseline.registry != nil,
+            modelCatalog: modelCatalog)
     }
 
     private func routingRestorationBaseline(config initialConfig: Data?, credential initialCredential: Data?) throws
@@ -994,9 +1000,14 @@ public actor AccountStore: AccountStoring {
         return (config, credential, migratingDirect ? registry : nil)
     }
 
-    public func installSavedRoutingConfiguration(models: [String]? = nil) throws {
+    public func installSavedRoutingConfiguration(models: [String]? = nil,
+                                                 modelCatalog: [RoutedModel]? = nil) throws {
         guard var state = try routingConfigurationState() else { throw AccountStoreError.profileNotFound }
-        if let models {
+        if let modelCatalog {
+            _ = try RoutedModelCatalog.data(models: modelCatalog)
+            if let models, modelCatalog.map(\.id) != models { throw ModelListError.invalidResponse }
+            state.modelIDs = modelCatalog.map(\.id)
+        } else if let models {
             _ = try RoutedModelCatalog.data(models: models)
             state.modelIDs = models
         }
@@ -1017,16 +1028,22 @@ public actor AccountStore: AccountStoring {
         state.installedConfig = try routedConfig(original: state.originalConfig, providerID: state.providerID,
             port: state.port, models: state.modelIDs, format: upstream.format, reusesOpenAISessions: upstream.reusesOpenAISessions)
         try replaceRoutingFiles(config: state.installedConfig, credential: state.installedCredential, state: state,
-            registry: baseline.registry, clearsManualConfiguration: baseline.registry != nil)
+            registry: baseline.registry, clearsManualConfiguration: baseline.registry != nil,
+            modelCatalog: modelCatalog)
     }
 
-    public func setRoutingTarget(id: UUID, defaultModel: String? = nil, models: [String]? = nil) throws {
+    public func setRoutingTarget(id: UUID, defaultModel: String? = nil, models: [String]? = nil,
+                                 modelCatalog: [RoutedModel]? = nil) throws {
         guard var state = try routingConfigurationState() else { throw AccountStoreError.profileNotFound }
         let upstream = try routingUpstreamCredential(id: id)
         guard try routingConfigurationIsInstalled() else { throw AccountStoreError.activeCredentialMismatch }
         let previousFormat = try state.upstreamFormat ?? profile(id: state.targetID).upstreamAPIFormat ?? .responses
         let catalogChanged = models != nil && state.modelIDs != models
-        if let models {
+        if let modelCatalog {
+            _ = try RoutedModelCatalog.data(models: modelCatalog)
+            if let models, modelCatalog.map(\.id) != models { throw ModelListError.invalidResponse }
+            state.modelIDs = modelCatalog.map(\.id)
+        } else if let models {
             _ = try RoutedModelCatalog.data(models: models)
             state.modelIDs = models
         }
@@ -1038,7 +1055,8 @@ public actor AccountStore: AccountStoring {
             state.usesOpenAIProvider = upstream.format == .responses && upstream.reusesOpenAISessions
             state.installedConfig = try routedConfig(original: state.originalConfig, providerID: state.providerID,
                 port: state.port, models: state.modelIDs, format: upstream.format, reusesOpenAISessions: upstream.reusesOpenAISessions)
-            try replaceRoutingFiles(config: state.installedConfig, credential: state.installedCredential, state: state)
+            try replaceRoutingFiles(config: state.installedConfig, credential: state.installedCredential, state: state,
+                                    modelCatalog: modelCatalog)
         } else { try writeJSON(state, to: routingStateURL) }
     }
 
@@ -1089,7 +1107,8 @@ public actor AccountStore: AccountStoring {
     }
 
     private func replaceRoutingFiles(config: Data?, credential: Data?, state: RoutingConfigurationState?,
-                                     registry: AccountRegistry? = nil, clearsManualConfiguration: Bool = false) throws {
+                                     registry: AccountRegistry? = nil, clearsManualConfiguration: Bool = false,
+                                     modelCatalog: [RoutedModel]? = nil) throws {
         try checkPath(activeHomeURL)
         try fileManager.createDirectory(at: activeHomeURL, withIntermediateDirectories: true)
         let configURL = activeHomeURL.appending(path: "config.toml")
@@ -1107,7 +1126,8 @@ public actor AccountStore: AccountStoring {
         do {
             if let state, !state.suspended { try writeJSON(state, to: routingStateURL) }
             let catalog = try state.flatMap { state in
-                try state.suspended ? nil : state.modelIDs.map { try RoutedModelCatalog.data(models: $0) }
+                try state.suspended ? nil : modelCatalog.map { try RoutedModelCatalog.data(models: $0) }
+                    ?? state.modelIDs.map { try RoutedModelCatalog.data(models: $0) }
             }
             try write(catalog, to: routingModelCatalogURL)
             try write(config, to: configURL)

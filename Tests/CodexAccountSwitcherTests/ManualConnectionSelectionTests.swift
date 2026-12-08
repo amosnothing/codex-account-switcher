@@ -6,6 +6,60 @@ import Testing
 
 @MainActor
 struct ManualConnectionSelectionTests {
+    @Test(arguments: [ManualConnectionMode.routing, .direct])
+    func returningToLoginRestoresOfficialConfigurationAndRefreshesFiveHourQuota(mode: ManualConnectionMode) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "selection-quota-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "active")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let auth = home.appending(path: "auth.json")
+        let config = home.appending(path: "config.toml")
+        let official = Data(#"{"auth_mode":"chatgpt","tokens":{"account_id":"official"}}"#.utf8)
+        let originalConfig = Data("model = \"official-model\"\ncli_auth_credentials_store = \"file\"\n".utf8)
+        try official.write(to: auth)
+        try originalConfig.write(to: config)
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        let browser = try #require(try await store.syncActiveCredential().accounts.first)
+        try await store.cacheWeeklyUsage(WeeklyUsage(remainingPercent: 100, resetsAt: Date(),
+            fiveHourRemainingPercent: 100), profileID: browser.id)
+        try await store.addManualConfiguration(name: "API", domain: "example.test", key: "key", connectionMode: mode)
+        let manual = try #require(try await store.loadRegistry().accounts.last)
+        let desktop = SelectionDesktop(configURL: config, authURL: auth)
+        let models = SelectionModels()
+        let router = LocalRoutingCoordinator(store: store, manualConfigurationClient: models)
+        let client = SelectionUsageClient()
+        let model = AppModel(store: store, codex: client,
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity(), restartDesktop: false),
+            routing: router, desktop: desktop, manualConfigurationClient: models)
+        await model.start()
+        #expect(model.displayedRemainingPercent == 100)
+        await model.switchAccount(to: manual.id)
+        await model.waitForWeeklyUsageRefresh()
+        #expect(model.visibleError == nil)
+        #expect(model.displayedRemainingPercent == nil)
+
+        await client.setRemaining(17)
+        await model.switchAccount(to: browser.id)
+        await model.waitForWeeklyUsageRefresh()
+        #expect(model.visibleError == nil)
+        #expect(model.displayedActiveAccountID == browser.id)
+        #expect(model.displayedRemainingPercent == 17)
+        #expect(try Data(contentsOf: config) == originalConfig)
+        #expect(try Data(contentsOf: auth) == official)
+        #expect(await desktop.credentialsAtOpen.last == official)
+        #expect(await desktop.configurationsAtOpen.last == originalConfig)
+
+        // A later successful query replaces both a nonzero value and an exhausted quota.
+        for percent in [0, 83] {
+            await client.setRemaining(percent)
+            model.refreshWeeklyUsage()
+            await model.waitForWeeklyUsageRefresh()
+            #expect(model.displayedRemainingPercent == percent)
+        }
+        model.stopBackgroundUsageRefresh()
+        await model.waitForWeeklyUsageRefresh()
+    }
+
     @Test(arguments: [nil, "close", "open"] as [String?])
     func browserAccountSelectionRestartsAroundCredentialReplacement(failure: String?) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "browser-selection-\(UUID())")
@@ -305,6 +359,7 @@ struct ManualConnectionSelectionTests {
 private actor SelectionDesktop: DesktopControlling {
     private(set) var calls: [String] = []
     private(set) var configurationsAtClose: [Data] = []
+    private(set) var configurationsAtOpen: [Data] = []
     private(set) var credentialsAtClose: [Data] = []
     private(set) var credentialsAtOpen: [Data] = []
     let configURL: URL?
@@ -323,8 +378,25 @@ private actor SelectionDesktop: DesktopControlling {
     }
     func reopenDesktop() async throws {
         calls.append("open")
+        if let configURL { configurationsAtOpen.append(try Data(contentsOf: configURL)) }
         if let authURL { credentialsAtOpen.append(try Data(contentsOf: authURL)) }
         if failure == "open" { throw CodexClientError.identityUnavailable }
+    }
+}
+
+private actor SelectionUsageClient: AccountClient {
+    private var remaining = 100
+    func setRemaining(_ value: Int) { remaining = value }
+    func readIdentity(profileHome: URL) async throws -> AccountIdentity {
+        try await CredentialIdentity().readIdentity(profileHome: profileHome)
+    }
+    func login(profileHome: URL) async throws -> AccountIdentity { throw CodexClientError.identityUnavailable }
+    func readWeeklyUsage(profileHome: URL) async throws -> WeeklyUsage {
+        WeeklyUsage(remainingPercent: 42, resetsAt: Date(timeIntervalSince1970: 2_000_000_000),
+            fiveHourRemainingPercent: remaining, fiveHourResetsAt: Date(timeIntervalSince1970: 2_000_000_000))
+    }
+    func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome {
+        throw CodexClientError.identityUnavailable
     }
 }
 

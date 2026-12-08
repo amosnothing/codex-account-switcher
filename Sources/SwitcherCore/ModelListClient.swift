@@ -8,6 +8,16 @@ public protocol ModelListFetching: Sendable {
     func fetchModels(domain: String, key: String) async throws -> [String]
 }
 
+public extension ModelListFetching {
+    func fetchModelCatalog(domain: String, key: String) async throws -> [RoutedModel] {
+        try await fetchModels(domain: domain, key: key).map { RoutedModel(id: $0) }
+    }
+
+    func fetchDetailedModelCatalog(domain: String, key: String) async throws -> [RoutedModel] {
+        try await fetchModelCatalog(domain: domain, key: key)
+    }
+}
+
 public enum ModelListError: Error, Equatable, Sendable, LocalizedError {
     case invalidInput
     case authentication
@@ -56,6 +66,14 @@ public struct ModelListClient: ModelListFetching {
     public init(transport: @escaping Transport) { self.transport = transport }
 
     public func fetchModels(domain: String, key: String) async throws -> [String] {
+        try await fetchDetailedModelCatalog(domain: domain, key: key).map(\.id)
+    }
+
+    public func fetchModelCatalog(domain: String, key: String) async throws -> [RoutedModel] {
+        try await fetchDetailedModelCatalog(domain: domain, key: key)
+    }
+
+    public func fetchDetailedModelCatalog(domain: String, key: String) async throws -> [RoutedModel] {
         let input: ManualAPIConfiguration
         do { input = try ManualAPIConfiguration(name: "Models", domain: domain, key: key) } catch {
             throw ModelListError.invalidInput
@@ -97,7 +115,7 @@ public struct ModelListClient: ModelListFetching {
             default: throw ModelListError.httpStatus(response.statusCode)
             }
             guard data.count <= Self.maximumResponseBytes else { throw ModelListError.responseTooLarge }
-            return try Self.decodeModels(data)
+            return try Self.decodeModelCatalog(data)
         }
         throw ModelListError.endpointUnavailable
     }
@@ -129,7 +147,7 @@ public struct ModelListClient: ModelListFetching {
         return urls
     }
 
-    private static func decodeModels(_ data: Data) throws -> [String] {
+    private static func decodeModelCatalog(_ data: Data) throws -> [RoutedModel] {
         let object: [String: Any]
         do {
             guard let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -137,23 +155,43 @@ public struct ModelListClient: ModelListFetching {
             }
             object = decoded
         } catch { throw ModelListError.invalidResponse }
-        let identifiers: [String]
-        if let entries = object["data"] as? [[String: Any]] {
-            identifiers = entries.compactMap { $0["id"] as? String }
-        } else if let entries = object["models"] as? [Any] {
-            identifiers = entries.compactMap { entry in
-                guard let entry = entry as? [String: Any] else { return nil }
-                for field in ["slug", "id"] {
-                    if let value = entry[field] as? String, ManualAPIConfiguration.validModelID(value) { return value }
-                }
-                if let name = entry["name"] as? String, name.hasPrefix("models/") { return String(name.dropFirst(7)) }
-                return nil
-            }
+        let entries: [Any]
+        if let dataEntries = object["data"] as? [Any] {
+            entries = dataEntries
+        } else if let modelEntries = object["models"] as? [Any] {
+            entries = modelEntries
         } else {
             throw ModelListError.invalidResponse
         }
         var seen = Set<String>()
-        let models = identifiers.filter { ManualAPIConfiguration.validModelID($0) && seen.insert($0).inserted }
+        let models: [RoutedModel] = entries.compactMap { rawEntry in
+            guard let entry = rawEntry as? [String: Any] else { return nil }
+            let identifier: String?
+            if object["data"] != nil {
+                identifier = entry["id"] as? String
+            } else if let slug = entry["slug"] as? String, ManualAPIConfiguration.validModelID(slug) {
+                identifier = slug
+            } else if let id = entry["id"] as? String, ManualAPIConfiguration.validModelID(id) {
+                identifier = id
+            } else if let name = entry["name"] as? String, name.hasPrefix("models/") {
+                identifier = String(name.dropFirst(7))
+            } else {
+                identifier = nil
+            }
+            guard let identifier, ManualAPIConfiguration.validModelID(identifier), seen.insert(identifier).inserted else {
+                return nil
+            }
+            let rawLevels = entry["supported_reasoning_levels"] as? [Any]
+                ?? entry["supportedReasoningLevels"] as? [Any]
+                ?? []
+            var seenLevels = Set<ReasoningEffort>()
+            let levels = rawLevels.compactMap { raw -> ReasoningEffort? in
+                guard let name = raw as? String, let level = ReasoningEffort(rawValue: name),
+                      seenLevels.insert(level).inserted else { return nil }
+                return level
+            }
+            return RoutedModel(id: identifier, reasoningLevels: levels)
+        }
         guard !models.isEmpty else { throw ModelListError.empty }
         return models
     }

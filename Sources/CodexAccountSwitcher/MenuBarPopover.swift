@@ -165,16 +165,13 @@ struct MenuBarPopover: View {
     }
 
     private var accountHeader: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Image(systemName: "person.2.crop.square.stack")
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(SwitcherDesign.accent)
-                .frame(width: 36, height: 36)
-                .background(SwitcherDesign.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Account Switcher").font(SwitcherDesign.title)
-                Text("Codex").font(SwitcherDesign.caption).foregroundStyle(.secondary)
-            }
+                .accessibilityHidden(true)
+            Text("Account Switcher")
+                .font(.system(size: 12, weight: .semibold))
             Spacer()
             Text(model.accounts.count.formatted())
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
@@ -183,7 +180,8 @@ struct MenuBarPopover: View {
                 .background(Color.primary.opacity(0.05), in: Capsule())
                 .accessibilityLabel(model.text("accounts") + ": " + model.accounts.count.formatted())
         }
-        .padding(SwitcherDesign.inset)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
         .background(.regularMaterial)
         .overlay(alignment: .bottom) { Divider() }
     }

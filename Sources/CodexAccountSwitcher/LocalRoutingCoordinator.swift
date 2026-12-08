@@ -6,6 +6,7 @@ final class LocalRoutingCoordinator {
     var onAuthenticationFailure: ((RoutingTarget) -> Void)?
     private(set) var requiresManualRestart = false { didSet { onChange?() } }
     private(set) var modelIDs: [String] = []
+    private var modelCatalog: [RoutedModel] = []
     private(set) var currentUpstream: RoutingTarget?
     var onChange: (() -> Void)?
     private(set) var target: AccountProfile? { didSet { onChange?() } }
@@ -44,8 +45,9 @@ final class LocalRoutingCoordinator {
         defer { isBusy = false }
         do {
             let savedUpstream = try await upstream(state.targetID)
-            let models = try await manualConfigurationClient.fetchModels(
+            let catalog = try await manualConfigurationClient.fetchDetailedModelCatalog(
                 domain: savedUpstream.baseURL.absoluteString, key: savedUpstream.key)
+            let models = catalog.map(\.id)
             try Task.checkCancellation()
             guard try await self.upstream(state.targetID) == savedUpstream else {
                 throw ManualConfigurationError.staleConfiguration
@@ -59,8 +61,9 @@ final class LocalRoutingCoordinator {
             let upstream = RoutingTarget(baseURL: savedUpstream.baseURL, key: savedUpstream.key,
                 model: models.first, format: savedUpstream.format, models: models)
             _ = try await server.start(token: state.token, target: upstream, port: state.port)
-            try await store.installSavedRoutingConfiguration(models: models)
+            try await store.installSavedRoutingConfiguration(models: models, modelCatalog: catalog)
             modelIDs = models
+            modelCatalog = catalog
             currentUpstream = upstream
             target = try await store.profile(id: state.targetID)
         } catch {
@@ -77,24 +80,25 @@ final class LocalRoutingCoordinator {
         _ = try await validatedTarget(id)
     }
 
-    private func validatedTarget(_ id: UUID) async throws -> (RoutingTarget, [String]) {
+    private func validatedTarget(_ id: UUID) async throws -> (RoutingTarget, [String], [RoutedModel]) {
         let savedUpstream = try await upstream(id)
-        let models = try await manualConfigurationClient.fetchModels(
+        let catalog = try await manualConfigurationClient.fetchDetailedModelCatalog(
             domain: savedUpstream.baseURL.absoluteString, key: savedUpstream.key)
+        let models = catalog.map(\.id)
         try Task.checkCancellation()
-        _ = try RoutedModelCatalog.data(models: models)
+        _ = try RoutedModelCatalog.data(models: catalog)
         let latest = try await self.upstream(id)
         guard latest == savedUpstream else { throw ManualConfigurationError.staleConfiguration }
         let upstream = RoutingTarget(baseURL: savedUpstream.baseURL, key: savedUpstream.key,
             model: models.first, format: savedUpstream.format, models: models)
-        return (upstream, models)
+        return (upstream, models, catalog)
     }
 
     func route(to id: UUID) async throws {
         guard !isBusy else { throw AccountStoreError.accountOperationInProgress }
         isBusy = true
         defer { isBusy = false }
-        let (upstream, models) = try await validatedTarget(id)
+        let (upstream, models, catalog) = try await validatedTarget(id)
         let profile = try await store.profile(id: id)
         if let previous = target {
             let previousModels = modelIDs
@@ -102,18 +106,19 @@ final class LocalRoutingCoordinator {
                 || (previous.upstreamAPIFormat ?? .responses) != (profile.upstreamAPIFormat ?? .responses)
                 || previous.reusesOpenAISessions != profile.reusesOpenAISessions
             do {
-                try await store.setRoutingTarget(id: id, defaultModel: upstream.model, models: models)
+                try await store.setRoutingTarget(id: id, defaultModel: upstream.model, models: models, modelCatalog: catalog)
                 try await server.updateTarget(upstream)
             } catch {
                 let original = error
                 do {
                     try await store.setRoutingTarget(id: previous.id,
-                        defaultModel: currentUpstream?.model, models: previousModels)
+                        defaultModel: currentUpstream?.model, models: previousModels, modelCatalog: modelCatalog)
                 } catch { throw combined(original, error) }
                 throw original
             }
             currentUpstream = upstream
             modelIDs = models
+            modelCatalog = catalog
             target = profile
             if needsRestart { requiresManualRestart = true }
             return
@@ -124,9 +129,10 @@ final class LocalRoutingCoordinator {
             let token = "switcher-local-" + UUID().uuidString + UUID().uuidString
             let port = try await server.start(token: token, target: upstream)
             try await store.beginRoutingConfiguration(targetID: id, port: port, token: token,
-                                                      defaultModel: upstream.model, models: models)
+                                                      defaultModel: upstream.model, models: models, modelCatalog: catalog)
             currentUpstream = upstream
             modelIDs = models
+            modelCatalog = catalog
             target = profile
         } catch {
             await server.stop()
@@ -147,6 +153,7 @@ final class LocalRoutingCoordinator {
         await server.stop()
         currentUpstream = nil
         modelIDs = []
+        modelCatalog = []
         target = nil
         requiresManualRestart = true
     }
@@ -155,6 +162,7 @@ final class LocalRoutingCoordinator {
         await server.stop()
         currentUpstream = nil
         modelIDs = []
+        modelCatalog = []
         target = nil
     }
 
@@ -166,6 +174,7 @@ final class LocalRoutingCoordinator {
         await server.stop()
         currentUpstream = nil
         modelIDs = []
+        modelCatalog = []
         target = nil
     }
 

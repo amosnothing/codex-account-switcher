@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import SwitcherCore
 
 struct ChatBridgeError: LocalizedError {
     let message: String
@@ -145,7 +146,10 @@ enum ChatCompletionsBridge {
         ]
         for key in ["temperature", "top_p", "parallel_tool_calls", "user"] { result[key] = source[key] }
         result["max_tokens"] = source["max_output_tokens"]
-        if let effort = (source["reasoning"] as? [String: Any])?["effort"] { result["reasoning_effort"] = effort }
+        if let effort = (source["reasoning"] as? [String: Any])?["effort"] as? String,
+           let normalized = ReasoningEffort(rawValue: effort.lowercased())?.rawValue {
+            result["reasoning_effort"] = normalized
+        }
         if source["stream"] as? Bool == true { result["stream_options"] = ["include_usage": true] }
         if source["tools"] != nil {
             result["tools"] = try flattenedTools(source).map { alias, _, tool -> [String: Any] in

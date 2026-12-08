@@ -26,6 +26,15 @@ struct ChatCompletionsBridgeTests {
         #expect(result["stream_options"] != nil)
     }
 
+    @Test func omitsUnsupportedNoneReasoningEffortAndPassesSupportedEfforts() throws {
+        let input: [String: Any] = ["input": "Hello", "reasoning": ["effort": "none"]]
+        let none = try ChatCompletionsBridge.request(input, model: "gpt-6.1-sol")
+        #expect(none["reasoning_effort"] == nil)
+        let high = try ChatCompletionsBridge.request(
+            ["input": "Hello", "reasoning": ["effort": "xhigh"]], model: "gpt-6.1-sol")
+        #expect(high["reasoning_effort"] as? String == "xhigh")
+    }
+
     @Test func convertsNonStreamingResponseAndTokenUsage() throws {
         let converter = ChatResponseConverter()
         _ = try converter.convertJSONEvents(

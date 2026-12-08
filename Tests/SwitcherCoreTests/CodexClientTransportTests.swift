@@ -206,6 +206,35 @@ private let fixtureExecutable: String? = {
 @Suite(.enabled(if: fixtureExecutable != nil))
 struct CodexClientTransportTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SWITCHER_TEST_INSTALLED_CLI"] != nil))
+    func installedCliLoadsRoutedAndQuotaCatalogsBeforeCheckingAuthentication() async throws {
+        let home = try fixtureHome("installed-catalogs")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let catalog = home.appendingPathComponent("models.json")
+        try RoutedModelCatalog.data(models: ["fixture-model"]).write(to: catalog)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let path = String(decoding: try encoder.encode(catalog.path), as: UTF8.self)
+        try Data("model_catalog_json = \(path)\n".utf8).write(to: home.appendingPathComponent("config.toml"))
+        let client = CodexClient(locator: .init(explicitURL: URL(fileURLWithPath:
+            ProcessInfo.processInfo.environment["SWITCHER_TEST_INSTALLED_CLI"]!)), environment: [:])
+        do {
+            _ = try await client.readIdentity(profileHome: home)
+            Issue.record("The isolated home must remain signed out.")
+        } catch {
+            #expect(error as? CodexClientError == .identityUnavailable)
+        }
+        do {
+            _ = try await client.readWeeklyUsage(profileHome: home)
+            Issue.record("Reading quota requires authentication.")
+        } catch {
+            #expect(error as? CodexClientError == .remoteError(
+                code: -32600, message: "codex account authentication required to read rate limits"))
+        }
+        try await client.stopUsageSessions()
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent("auth.json").path))
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SWITCHER_TEST_INSTALLED_CLI"] != nil))
     func installedCliUsesOnlyAnIsolatedEmptyHome() async throws {
         let home = try fixtureHome("installed-cli")
         defer { try? FileManager.default.removeItem(at: home) }

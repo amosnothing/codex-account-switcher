@@ -15,6 +15,25 @@ struct RoutedModelCatalogTests {
         #expect(models.allSatisfy { $0["visibility"] as? String == "list" && $0["supported_in_api"] as? Bool == true })
     }
 
+    @Test func advertisesReasoningEffortsForModelsWithoutUpstreamMetadata() throws {
+        let document = try #require(
+            JSONSerialization.jsonObject(with: RoutedModelCatalog.data(models: ["gpt-6.1-sol"])) as? [String: Any])
+        let model = try #require((document["models"] as? [[String: Any]])?.first)
+        let levels = try #require(model["supported_reasoning_levels"] as? [[String: String]])
+        #expect(levels.map { $0["effort"] } == ["low", "medium", "high", "xhigh", "max"])
+        #expect(levels.allSatisfy { $0["description"]?.isEmpty == false })
+    }
+
+    @Test func preservesExplicitReasoningEffortsAsCodexPresets() throws {
+        let document = try #require(
+            JSONSerialization.jsonObject(with: RoutedModelCatalog.data(models: [
+                RoutedModel(id: "reasoning-model", reasoningLevels: [.high, .low]),
+            ])) as? [String: Any])
+        let model = try #require((document["models"] as? [[String: Any]])?.first)
+        let levels = try #require(model["supported_reasoning_levels"] as? [[String: String]])
+        #expect(levels == [["effort": "high", "description": "High"], ["effort": "low", "description": "Low"]])
+    }
+
     @Test(arguments: [[], ["same", "same"], [""], ["bad\nmodel"]] as [[String]])
     func invalidOrEmptyCatalogsAreRejected(models: [String]) {
         #expect(throws: ModelListError.invalidResponse) { try RoutedModelCatalog.data(models: models) }
