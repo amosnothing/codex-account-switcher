@@ -5,6 +5,7 @@ struct SettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updater: AppUpdater
     let onBack: () -> Void
+    @ViewState private var settingsClient: SwitcherClientTool?
     @ViewState private var claudeDirDraft = ""
     @ViewState private var geminiDirDraft = ""
     @ViewState private var claudeManualBaseURL = ""
@@ -24,9 +25,17 @@ struct SettingsView: View {
             )
             Divider()
 
-            ClientToolPicker(model: model)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+            Picker(model.text("settings"), selection: $settingsClient) {
+                Text(model.text("settings_general")).tag(nil as SwitcherClientTool?)
+                ForEach(SwitcherClientTool.allCases) { tool in
+                    Text(tool.displayName).tag(Optional(tool))
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .controlSize(.regular)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             Divider()
             toolSettingsContent
         }
@@ -38,27 +47,36 @@ struct SettingsView: View {
         .onAppear { model.refreshLaunchAtLoginStatus(); model.loadToolAccounts() }
     }
 
-    /// One settings layout for every client: the selected tool's own card
-    /// first (Codex has none — its manual configurations live in Manage
-    /// Accounts), then the app-global sections, identical for all tools.
-    @ViewBuilder
+    enum Section: Hashable {
+        case general, updates, codexDisplay, automation, claudeCode, antigravity
+
+        static func sections(for client: SwitcherClientTool?) -> [Section] {
+            switch client {
+            case nil: return [.general, .updates]
+            case .codex: return [.codexDisplay, .automation]
+            case .claudeCode: return [.claudeCode]
+            case .antigravity: return [.antigravity]
+            }
+        }
+    }
+
     private var toolSettingsContent: some View {
         ScrollView {
             VStack(spacing: 0) {
-                switch model.selectedClientTool {
-                case .codex:
-                    EmptyView()
-                case .claudeCode:
-                    claudeToolSettings
-                case .antigravity:
-                    antigravityToolSettings
+                ForEach(Section.sections(for: settingsClient), id: \.self) { section in
+                    switch section {
+                    case .general: generalSettings
+                    case .updates: updatesSettings
+                    case .codexDisplay: codexDisplaySettings
+                    case .automation: automationSettings
+                    case .claudeCode: claudeToolSettings
+                    case .antigravity: antigravityToolSettings
+                    }
                 }
-                generalSettings
-                automationSettings
-                updatesSettings
             }
             .padding(.bottom, 12)
         }
+        .id(settingsClient)
         .frame(height: 550)
     }
 
@@ -208,118 +226,121 @@ struct SettingsView: View {
         }
     }
 
-    /// App-global sections below are shared by every client tool; only the
-    /// tool-specific card above them differs.
     private var generalSettings: some View {
         VStack(spacing: 0) {
-        VStack(spacing: 0) {
             sectionLabel("settings_general")
-                    VStack(spacing: 0) {
-                        settingRow("launch_at_login") {
-                            settingSwitch(
-                                "launch_at_login",
-                                isOn: Binding(
-                                    get: { model.launchesAtLogin },
-                                    set: { model.setLaunchAtLogin($0) }
-                                ))
+            VStack(spacing: 0) {
+                settingRow("launch_at_login") {
+                    settingSwitch(
+                        "launch_at_login",
+                        isOn: Binding(
+                            get: { model.launchesAtLogin },
+                            set: { model.setLaunchAtLogin($0) }
+                        ))
+                }
+                if model.launchAtLoginRequiresApproval || model.launchAtLoginUnavailable {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(
+                            model.text(
+                                model.launchAtLoginRequiresApproval
+                                    ? "launch_at_login_requires_approval" : "launch_at_login_unavailable")
+                        )
+                        .foregroundStyle(.orange)
+                        if model.launchAtLoginRequiresApproval {
+                            Button(model.text("open_system_settings")) { model.openLoginItemsSettings() }
+                                .buttonStyle(.link)
                         }
-                        if model.launchAtLoginRequiresApproval || model.launchAtLoginUnavailable {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(
-                                    model.text(
-                                        model.launchAtLoginRequiresApproval
-                                            ? "launch_at_login_requires_approval" : "launch_at_login_unavailable")
-                                )
-                                .foregroundStyle(.orange)
-                                if model.launchAtLoginRequiresApproval {
-                                    Button(model.text("open_system_settings")) { model.openLoginItemsSettings() }
-                                        .buttonStyle(.link)
-                                }
-                            }
-                            .modifier(SettingsDetail())
-                        }
-                        rowDivider
-                        settingRow("show_menu_bar_percentage") {
-                            settingSwitch(
-                                "show_menu_bar_percentage",
-                                isOn: Binding(
-                                    get: { model.settings.showsMenuBarPercentage },
-                                    set: { enabled in Task { await model.setShowsMenuBarPercentage(enabled) } }
-                                ))
-                        }
-                        rowDivider
-                        settingRow("status_bar_usage_window") {
-                            Picker(
-                                model.text("status_bar_usage_window"),
-                                selection: Binding(
-                                    get: { model.settings.statusBarUsageWindow },
-                                    set: { window in Task { await model.setStatusBarUsageWindow(window) } }
-                                )
-                            ) {
-                                Text(model.text("five_hour")).tag(StatusBarUsageWindow.fiveHour)
-                                Text(model.text("weekly")).tag(StatusBarUsageWindow.weekly)
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .fixedSize()
-                        }
-                        rowDivider
-                        settingRow("show_five_hour_usage") {
-                            settingSwitch(
-                                "show_five_hour_usage",
-                                isOn: Binding(
-                                    get: { model.settings.showsFiveHourUsage },
-                                    set: { enabled in Task { await model.setShowsFiveHourUsage(enabled) } }
-                                ))
-                        }
-                        rowDivider
-                        settingRow("popover_account_rows") {
-                            Picker(
-                                model.text("popover_account_rows"),
-                                selection: Binding(
-                                    // Legacy saved values below five are treated as five.
-                                    get: {
-                                        PopoverAccountRows(
-                                            rawValue: max(
-                                                model.settings.popoverAccountRows.rawValue,
-                                                PopoverAccountRows.five.rawValue))
-                                            ?? .five
-                                    },
-                                    set: { rows in Task { await model.setPopoverAccountRows(rows) } }
-                                )
-                            ) {
-                                ForEach([PopoverAccountRows.five, .eight], id: \.self) { rows in
-                                    Text(rows.rawValue.formatted()).tag(rows)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .fixedSize()
-                        }
-                        rowDivider
-                        settingRow("language") {
-                            Picker(
-                                model.text("language"),
-                                selection: Binding(
-                                    get: { model.settings.language },
-                                    set: { language in Task { await model.setLanguage(language) } }
-                                )
-                            ) {
-                                Text(model.text("system_default")).tag(AppLanguage.system)
-                                Text(model.text("english")).tag(AppLanguage.english)
-                                Text(model.text("simplified_chinese")).tag(AppLanguage.simplifiedChinese)
-                                Text(model.text("italian")).tag(AppLanguage.italian)
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .fixedSize()
-                        }
-
                     }
-                    .modifier(SurfaceCard())
-                    .padding(.horizontal, 12)
-
+                    .modifier(SettingsDetail())
+                }
+                rowDivider
+                settingRow("language") {
+                    Picker(
+                        model.text("language"),
+                        selection: Binding(
+                            get: { model.settings.language },
+                            set: { language in Task { await model.setLanguage(language) } }
+                        )
+                    ) {
+                        Text(model.text("system_default")).tag(AppLanguage.system)
+                        Text(model.text("english")).tag(AppLanguage.english)
+                        Text(model.text("simplified_chinese")).tag(AppLanguage.simplifiedChinese)
+                        Text(model.text("italian")).tag(AppLanguage.italian)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
+            }
+            .modifier(SurfaceCard())
+            .padding(.horizontal, 12)
         }
+    }
+
+    private var codexDisplaySettings: some View {
+        VStack(spacing: 0) {
+            sectionLabel("settings_codex_display")
+            VStack(spacing: 0) {
+                settingRow("show_menu_bar_percentage") {
+                    settingSwitch(
+                        "show_menu_bar_percentage",
+                        isOn: Binding(
+                            get: { model.settings.showsMenuBarPercentage },
+                            set: { enabled in Task { await model.setShowsMenuBarPercentage(enabled) } }
+                        ))
+                }
+                rowDivider
+                settingRow("status_bar_usage_window") {
+                    Picker(
+                        model.text("status_bar_usage_window"),
+                        selection: Binding(
+                            get: { model.settings.statusBarUsageWindow },
+                            set: { window in Task { await model.setStatusBarUsageWindow(window) } }
+                        )
+                    ) {
+                        Text(model.text("five_hour")).tag(StatusBarUsageWindow.fiveHour)
+                        Text(model.text("weekly")).tag(StatusBarUsageWindow.weekly)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
+                rowDivider
+                settingRow("show_five_hour_usage") {
+                    settingSwitch(
+                        "show_five_hour_usage",
+                        isOn: Binding(
+                            get: { model.settings.showsFiveHourUsage },
+                            set: { enabled in Task { await model.setShowsFiveHourUsage(enabled) } }
+                        ))
+                }
+                rowDivider
+                settingRow("popover_account_rows") {
+                    Picker(
+                        model.text("popover_account_rows"),
+                        selection: Binding(
+                            // Legacy saved values below five are treated as five.
+                            get: {
+                                PopoverAccountRows(
+                                    rawValue: max(
+                                        model.settings.popoverAccountRows.rawValue,
+                                        PopoverAccountRows.five.rawValue))
+                                    ?? .five
+                            },
+                            set: { rows in Task { await model.setPopoverAccountRows(rows) } }
+                        )
+                    ) {
+                        ForEach([PopoverAccountRows.five, .eight], id: \.self) { rows in
+                            Text(rows.rawValue.formatted()).tag(rows)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
+            }
+            .modifier(SurfaceCard())
+            .padding(.horizontal, 12)
         }
     }
 

@@ -87,6 +87,7 @@ public enum L10n {
             "manual_usage_unavailable": "API key · usage and subscription unavailable",
 
             "settings_general": "General",
+            "settings_codex_display": "Usage and Account List",
             "popover_account_rows": "Visible Account Rows",
             "settings_automation": "Automation",
             "low_usage_reminder": "Low Usage Reminder",
@@ -313,6 +314,7 @@ public enum L10n {
             "manual_usage_unavailable": "API 密钥配置 · 不提供额度与订阅查询",
 
             "settings_general": "通用",
+            "settings_codex_display": "额度与账号列表",
             "popover_account_rows": "可见账号行数",
             "settings_automation": "自动化",
             "low_usage_reminder": "低额度提醒",
@@ -539,6 +541,7 @@ public enum L10n {
             "manual_usage_unavailable": "Chiave API · utilizzo e abbonamento non disponibili",
 
             "settings_general": "Generali",
+            "settings_codex_display": "Utilizzo ed elenco account",
             "popover_account_rows": "Righe account visibili",
             "settings_automation": "Automazione",
             "low_usage_reminder": "Avviso quota bassa",

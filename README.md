@@ -151,12 +151,12 @@ This is a Codex-specific local router, with a 32 MiB request-body limit and up t
 
 ## Claude Code & Antigravity accounts
 
-The menu-bar popover, Manage Accounts, and Settings all share a prominent client selector (**Codex / Claude Code / Antigravity**), so every tool always shows its own account list and its own settings section — Codex keeps its full feature set, the other tools get the same list/save/switch/delete treatment:
+The menu-bar popover and Manage Accounts share a client selector (**Codex / Claude Code / Antigravity**). Each client has its own account list.
 
 - **Save Current Login** parks the live login (Claude Code: Keychain `Claude Code-credentials` first, then `~/.claude/.credentials.json`, plus the `oauthAccount`/`userID` identity keys in `~/.claude.json`; Antigravity: Keychain `gemini`/`antigravity`, the `~/.gemini` token files, and editor `state.vscdb` rows). Switching back first parks the current login, then applies the selected one and rolls back on failure.
 - **Claude Code** shares projects/settings/history across accounts — only credentials and identity keys change. Restart running `claude` sessions to pick up the new account.
 - **Antigravity**: if the app is running it is quit before switching (save work first) and reopened afterwards (configurable in Antigravity settings). Saved bundles live under `tool-accounts/` in the app data directory with `0600` files; treat them like the tools' own credential files.
-- **Unified settings page**: all three tools share the same global sections (General / Automation / Software Update); only the selected tool's own card is stacked on top, so switching tools never hides global settings.
+- **Settings** opens on **General** for launch at login, language, and software updates. **Codex** contains usage display, account list size, automatic resets, and low usage reminders. Claude Code and Antigravity each have their own tab. Browsing settings leaves the selected account list unchanged.
 - **Per-tool settings**: Claude Code settings control credentials-file mirroring, the config directory, and an optional manual API override (base URL / key / model ID, typeable by hand with optional model-list fetching) saved to the `env` block of `~/.claude/settings.json` (`ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_MODEL`; empty fields are removed). A hand-typed Codex model ID is preserved over the checked model list. Antigravity is Google OAuth only with no local endpoint/model setting, so manual models are unavailable there. Settings are persisted per tool and applied on the next switch.
 
 ## Privacy & Architecture

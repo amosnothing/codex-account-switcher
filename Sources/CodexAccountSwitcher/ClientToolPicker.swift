@@ -1,9 +1,7 @@
 import SwiftUI
 import SwitcherCore
 
-/// Prominent, always-visible client selector shared by the menu-bar popover,
-/// Manage Accounts, and Settings. Codex, Claude Code, and Antigravity each
-/// have their own account list and settings behind the same selection.
+/// The popover and Manage Accounts share the selected client. Settings browses independently.
 struct ClientToolPicker: View {
     @ObservedObject var model: AppModel
 

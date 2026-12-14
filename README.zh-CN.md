@@ -145,12 +145,12 @@ macOS 编辑只保存配置，不立即应用、不重启 Codex。选择配置�
 
 ## Claude Code 与 Antigravity 账号
 
-菜单栏弹窗、「管理账号」与「设置」顶部共用一个醒目的客户端切换器（**Codex / Claude Code / Antigravity**），每个工具始终展示自己的账号列表与专属设置分区——Codex 保留全部功能，其他工具同样具备列表/保存/切换/删除：
+菜单栏弹窗与「管理账号」共用客户端切换器（**Codex / Claude Code / Antigravity**），每个客户端都有独立的账号列表。
 
 - **保存当前登录**会存档当前登录（Claude Code：优先钥匙串 `Claude Code-credentials`，其次 `~/.claude/.credentials.json`，以及 `~/.claude.json` 中的 `oauthAccount`/`userID` 身份键；Antigravity：钥匙串 `gemini`/`antigravity`、`~/.gemini` 令牌文件与编辑器 `state.vscdb` 行）。切换前会先存档当前登录，应用失败时自动回滚。
 - **Claude Code** 的项目/设置/历史在账号间共享，只替换凭据与身份键；重启正在运行的 `claude` 会话即可使用新账号。
 - **Antigravity**：若 App 正在运行，切换前会退出（请先保存工作）、切换后重新打开。存档位于应用数据目录 `tool-accounts/`（文件权限 `0600`），请按工具自身凭据文件对待。
-- **统一设置页**：三个工具共用同一套全局设置（通用/自动化/软件更新），顶部只叠加当前工具的专属卡片；切换工具不再丢失全局设置。
+- **设置**默认打开「通用」，包含登录时启动、语言和软件更新。「Codex」包含额度显示、账号列表行数、自动重置和低额度提醒。Claude Code 和 Antigravity 各有独立标签。切换设置标签不会改变主页选中的客户端。
 - **分工具设置**：Claude Code 设置可控制是否同步凭据文件、配置目录覆盖，并可手填 API 地址/密钥/模型 ID（可选拉取模型列表），保存到 `~/.claude/settings.json` 的 `env`（`ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_MODEL`），留空即移除；Codex 手填的模型 ID 不会被勾选列表覆盖。Antigravity 仅 Google OAuth 登录、无本地端点/模型设置，故不支持手动模型。设置按工具持久化，下次切换即生效。
 
 ## 隐私与工程边界

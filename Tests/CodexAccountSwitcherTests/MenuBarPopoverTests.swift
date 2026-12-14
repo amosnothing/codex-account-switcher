@@ -6,6 +6,14 @@ import SwitcherCore
 
 @MainActor
 struct MenuBarPopoverTests {
+    @Test func settingsSeparateSharedPreferencesFromClientOptions() {
+        typealias Section = SettingsView.Section
+        #expect(Section.sections(for: nil) == [.general, .updates])
+        #expect(Section.sections(for: .codex) == [.codexDisplay, .automation])
+        #expect(Section.sections(for: .claudeCode) == [.claudeCode])
+        #expect(Section.sections(for: .antigravity) == [.antigravity])
+    }
+
     @Test func recoveryDoesNotAddATopBanner() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "popover-recovery-banner-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
