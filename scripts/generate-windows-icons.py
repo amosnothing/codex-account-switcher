@@ -31,7 +31,7 @@ def write_icon(image, path):
         offset += len(frame)
     path.write_bytes(header + b"".join(frames))
 
-# Application artwork retains its light rounded-square tile with transparent outer
+# Application artwork retains its dark rounded-square tile with transparent outer
 # corners so it remains legible on both light and dark Windows surfaces. Trim the
 # macOS Dock outer margin so the tile fills ~89% of Windows taskbar/Explorer sizes
 # without clipping its soft drop shadow or ringing into 16x16 transparent corners.

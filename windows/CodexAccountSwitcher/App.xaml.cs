@@ -78,12 +78,12 @@ public partial class App : Application
             activationListener = ThreadPool.RegisterWaitForSingleObject(activateWindow, (_, _) =>
                 Dispatcher.BeginInvoke(new Action(() => { if (!exiting && window != null) { ApplyTheme(); window.OpenWindow(); } })),
                 null, Timeout.Infinite, false);
-            tray = new Forms.NotifyIcon { Text = "Codex Account Switcher" };
+            tray = new Forms.NotifyIcon { Text = "UniSwitch" };
             RefreshTrayIcon();
             tray.Visible = true;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             trayMenu = new Forms.ContextMenuStrip();
-            var openItem = new Forms.ToolStripMenuItem("Codex Account Switcher");
+            var openItem = new Forms.ToolStripMenuItem("UniSwitch");
             openItem.Click += (_, _) => { ApplyTheme(); window?.OpenWindow(); };
             var quitItem = new Forms.ToolStripMenuItem();
             quitItem.Click += (_, _) => _ = QuitAsync();
@@ -103,7 +103,7 @@ public partial class App : Application
             updates.Start();
             if (native.AutomaticallyCheckUpdates) _ = native.CheckUpdatesAsync();
         } catch (Exception ex) {
-            MessageBox.Show(ex.Message, "Codex Account Switcher", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(ex.Message, "UniSwitch", MessageBoxButton.OK, MessageBoxImage.Error);
             await QuitAsync();
         }
     }
@@ -124,7 +124,7 @@ public partial class App : Application
             await WindowsUpdater.ApplyUpdateAsync(stagedExePath, target, parentPid, staging, relaunchInBackground);
             Shutdown(0);
         } catch (Exception ex) {
-            MessageBox.Show(ex.Message, "Codex Account Switcher", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(ex.Message, "UniSwitch", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
     }
@@ -198,7 +198,7 @@ public partial class App : Application
         var percent = ActiveTrayPercent();
         RefreshTrayIcon(percent);
         var active = client.State.Accounts.FirstOrDefault(row => row.Profile.Id == client.State.ActiveAccountID);
-        var label = active == null ? "Codex Account Switcher" : active.Profile.DisplayName + (percent != null ? " · " + percent + "%" : "");
+        var label = active == null ? "UniSwitch" : active.Profile.DisplayName + (percent != null ? " · " + percent + "%" : "");
         tray.Text = label.Length > 63 ? label[..63] : label;
     }
     private int? ActiveTrayPercent() =>

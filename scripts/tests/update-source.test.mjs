@@ -40,3 +40,14 @@ test('Windows cross-language fixtures remain signed for the fork and reject upst
     /URLs do not match/);
   }
 });
+
+test('UniSwitch keeps its macOS update identity and ships the current menu bar artwork', () => {
+  const script = read('scripts/package-local-app.sh');
+  for (const key of ['CFBundleDisplayName', 'CFBundleName']) {
+    assert.ok(script.includes(`${key} -string "UniSwitch"`));
+  }
+  assert.ok(script.includes('CFBundleIdentifier -string com.liuzhao.codex-account-switcher'));
+  assert.deepEqual(
+    fs.readFileSync('Sources/CodexAccountSwitcher/Resources/account-switcher-logo.png'),
+    fs.readFileSync('assets/account-switcher-logo.png'));
+});

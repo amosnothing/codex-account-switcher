@@ -1,14 +1,11 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/account-switcher-logo-white.png">
-    <img src="assets/account-switcher-logo.png" width="96" height="96" alt="Codex Account Switcher logo">
-  </picture>
+  <img src="assets/app-icon-1024.png" width="112" height="112" alt="UniSwitch">
 </p>
 
-<h1 align="center">Codex Account Switcher</h1>
+<h1 align="center">UniSwitch</h1>
 
 <p align="center">
-  <strong>Manage Codex accounts and your own API providers in one native app.</strong><br>
+  <strong>Manage Codex, Claude Code, and Antigravity accounts on macOS, or Codex accounts on Windows.</strong><br>
   Browser logins, manual API configurations, usage tracking, and macOS local routing for Responses and Chat Completions.
 </p>
 
@@ -36,7 +33,7 @@
 
 **This project was forked from [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher), originally created by Zhao Liu (liuzhao1225). [amosnothing](https://github.com/amosnothing/codex-account-switcher) independently develops and maintains this fork, adding custom API providers, local routing, and configuration management. Thanks to the original author for making the project open source. The current source version is `1.0.1`.**
 
-Codex Account Switcher is a free, open-source native app for managing multiple authorized Codex accounts on macOS and Windows. Add personal, work, or client accounts through browser sign-in once, then switch accounts from the macOS menu bar or Windows system tray.
+UniSwitch is a free, open-source native app for managing multiple authorized Codex accounts on macOS and Windows. Add personal, work, or client accounts through browser sign-in once, then switch accounts from the macOS menu bar or Windows system tray.
 
 On macOS, adding or editing a manual configuration only saves it. Selecting a manual configuration applies it and restarts Codex Desktop. Automatic routing is enabled by default, while OpenAI session compatibility is off for new configurations; Responses configurations also support direct connections. Windows retains its close-and-reopen Desktop handoff. Saved credentials and profiles stay on your computer.
 

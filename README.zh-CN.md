@@ -1,14 +1,11 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/account-switcher-logo-white.png">
-    <img src="assets/account-switcher-logo.png" width="96" height="96" alt="Codex Account Switcher logo">
-  </picture>
+  <img src="assets/app-icon-1024.png" width="112" height="112" alt="UniSwitch">
 </p>
 
-<h1 align="center">Codex Account Switcher</h1>
+<h1 align="center">UniSwitch</h1>
 
 <p align="center">
-  <strong>在原生应用中统一管理 Codex 登录账号与自定义 API 服务。</strong><br>
+  <strong>在 macOS 上管理 Codex、Claude Code 和 Antigravity 账号，在 Windows 上管理 Codex 账号。</strong><br>
   支持浏览器登录、手动 API 配置、额度查询，以及 macOS 上的 Responses / Chat Completions 本地路由。
 </p>
 
@@ -36,7 +33,7 @@
 
 **本项目 Fork 自 [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher)，原项目由刘朝 Zhao Liu（liuzhao1225）创建。本 Fork 由 [amosnothing](https://github.com/amosnothing/codex-account-switcher) 在原项目基础上继续开发与维护，增加自定义 API、本地路由和配置管理等功能。感谢原作者的开源贡献。当前源码版本为 `1.0.1`。**
 
-Codex Account Switcher 是一款免费开源的 macOS 与 Windows 原生多账号切换工具。通过浏览器登录保存你的个人、工作或授权客户账号后，即可在 macOS 菜单栏或 Windows 系统托盘中查看额度并安全切换。
+UniSwitch 是一款免费开源的 macOS 与 Windows 原生多账号切换工具。通过浏览器登录保存你的个人、工作或授权客户账号后，即可在 macOS 菜单栏或 Windows 系统托盘中查看额度并安全切换。
 
 macOS 添加、编辑手动配置只保存设置；选择手动配置时应用设置并重启 Codex Desktop。手动配置默认自动路由，也可选择 Responses 直连；新建配置默认不兼容 OpenAI 历史会话。Windows 保留原有的关闭并重开 Desktop 的切换流程。账号凭证与配置保存在本机。
 

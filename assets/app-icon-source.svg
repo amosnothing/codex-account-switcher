@@ -1,13 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#fbfbf8"/>
-      <stop offset="1" stop-color="#e8eaee"/>
+      <stop offset="0" stop-color="#2940a5"/>
+      <stop offset="0.52" stop-color="#0d164e"/>
+      <stop offset="1" stop-color="#05082a"/>
     </linearGradient>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
       <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#111827" flood-opacity="0.25"/>
     </filter>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#background)" stroke="#d0d4db" stroke-width="4" filter="url(#shadow)"/>
-  <image x="236" y="236" width="552" height="552" xlink:href="account-switcher-logo.png"/>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#background)" stroke="#fff" stroke-opacity="0.22" stroke-width="4" filter="url(#shadow)"/>
+  <image x="174" y="174" width="676" height="676" xlink:href="uniswitch.svg"/>
 </svg>

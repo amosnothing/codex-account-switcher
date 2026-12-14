@@ -304,7 +304,7 @@ private actor JSONRPCSession {
             "params": [
                 "clientInfo": [
                     "name": "codex_account_switcher",
-                    "title": "Codex Account Switcher",
+                    "title": "UniSwitch",
                     "version": clientVersion,
                 ],
             ],

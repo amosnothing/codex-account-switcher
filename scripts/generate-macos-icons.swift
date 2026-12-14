@@ -1,6 +1,6 @@
 #!/usr/bin/env swift
 /// Generates macOS 11+ compliant app icon assets (`assets/app-icon-1024.png` and `assets/AppIcon.icns`)
-/// from `assets/account-switcher-logo.png` using Apple's 824x824 continuous squircle grid on a
+/// from `assets/uniswitch.svg` using Apple's 824x824 continuous squircle grid on a
 /// transparent 1024x1024 canvas.
 
 import AppKit
@@ -10,18 +10,13 @@ import SwiftUI
 let scriptURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
 let rootURL = scriptURL.deletingLastPathComponent().deletingLastPathComponent()
 let assetsURL = rootURL.appendingPathComponent("assets", isDirectory: true)
-let logoURL = assetsURL.appendingPathComponent("account-switcher-logo.png")
+let logoURL = assetsURL.appendingPathComponent("uniswitch.svg")
 let masterPNGURL = assetsURL.appendingPathComponent("app-icon-1024.png")
 let icnsURL = assetsURL.appendingPathComponent("AppIcon.icns")
 
-guard let logoData = try? Data(contentsOf: logoURL),
-      let logoProvider = CGDataProvider(data: logoData as CFData),
-      let logoCG = CGImage(
-          pngDataProviderSource: logoProvider,
-          decode: nil,
-          shouldInterpolate: true,
-          intent: .defaultIntent
-      ) else {
+guard let logo = NSImage(contentsOf: logoURL),
+    let logoCG = logo.cgImage(forProposedRect: nil, context: nil, hints: nil)
+else {
     fputs("Failed to load \(logoURL.path)\n", stderr)
     exit(1)
 }
@@ -66,7 +61,7 @@ func renderIcon(pixels: Int) -> Data {
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Clip to squircle for opaque diagonal light gradient, centered mark, and subtle inner rim.
+    // Clip to squircle for opaque diagonal gradient, centered mark, and subtle inner rim.
     ctx.saveGState()
     ctx.addPath(squircle)
     ctx.clip()
@@ -74,10 +69,11 @@ func renderIcon(pixels: Int) -> Data {
     let gradient = CGGradient(
         colorsSpace: colorSpace,
         colors: [
-            CGColor(colorSpace: colorSpace, components: [251 / 255.0, 251 / 255.0, 248 / 255.0, 1.0])!,
-            CGColor(colorSpace: colorSpace, components: [232 / 255.0, 234 / 255.0, 238 / 255.0, 1.0])!,
+            CGColor(colorSpace: colorSpace, components: [41 / 255.0, 64 / 255.0, 165 / 255.0, 1.0])!,
+            CGColor(colorSpace: colorSpace, components: [13 / 255.0, 22 / 255.0, 78 / 255.0, 1.0])!,
+            CGColor(colorSpace: colorSpace, components: [5 / 255.0, 8 / 255.0, 42 / 255.0, 1.0])!,
         ] as CFArray,
-        locations: [0.0, 1.0]
+        locations: [0.0, 0.52, 1.0]
     )!
     ctx.drawLinearGradient(
         gradient,
@@ -86,11 +82,11 @@ func renderIcon(pixels: Int) -> Data {
         options: []
     )
 
-    ctx.draw(logoCG, in: CGRect(x: 236, y: 236, width: 552, height: 552))
+    ctx.draw(logoCG, in: CGRect(x: 174, y: 174, width: 676, height: 676))
 
-    // Subtle inner rim keeps the light tile distinct against light backgrounds (Finder / light Dock).
+    // Keep the tile distinct against dark backgrounds.
     ctx.addPath(squircle)
-    ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [208 / 255.0, 212 / 255.0, 219 / 255.0, 0.82])!)
+    ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.22])!)
     ctx.setLineWidth(8)
     ctx.strokePath()
     ctx.restoreGState()
@@ -102,6 +98,30 @@ func renderIcon(pixels: Int) -> Data {
     }
     return png
 }
+
+// Template images share the artwork’s alpha, without its colors or the Dock tile.
+func templatePNG(white: CGFloat) throws -> Data {
+    let bounds = CGRect(x: 0, y: 0, width: 1024, height: 1024)
+    guard
+        let ctx = CGContext(
+            data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+    else { throw CocoaError(.fileWriteUnknown) }
+    ctx.clip(to: bounds, mask: logoCG)
+    ctx.setFillColor(CGColor(gray: white, alpha: 1))
+    ctx.fill(bounds)
+    guard let image = ctx.makeImage(),
+        let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    else { throw CocoaError(.fileWriteUnknown) }
+    return png
+}
+
+let templateName = "account-switcher-logo.png"
+let template = try templatePNG(white: 0)
+try template.write(to: assetsURL.appendingPathComponent(templateName))
+try template.write(to: rootURL.appendingPathComponent("Sources/CodexAccountSwitcher/Resources/\(templateName)"))
+try templatePNG(white: 1).write(to: assetsURL.appendingPathComponent("account-switcher-logo-white.png"))
 
 let masterPNG = renderIcon(pixels: 1024)
 try masterPNG.write(to: masterPNGURL)

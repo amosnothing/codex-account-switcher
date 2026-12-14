@@ -46,9 +46,9 @@ struct MenuBarStatusLabel: View {
         guard model.settings.showsMenuBarPercentage,
               let remainingPercent = model.displayedRemainingPercent
         else {
-            return "Codex Account Switcher" + updateStatus
+            return "UniSwitch" + updateStatus
         }
-        return "Codex Account Switcher, \(remainingPercent)%" + updateStatus
+        return "UniSwitch, \(remainingPercent)%" + updateStatus
     }
 }
 
