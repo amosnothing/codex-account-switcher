@@ -1,15 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 600 600">
   <defs>
-    <linearGradient id="mint" x2="0%" y2="100%">
-      <stop stop-color="#afffe7"/>
-      <stop offset="1" stop-color="#48edc4"/>
-    </linearGradient>
-    <linearGradient id="iris" x2="0%" y2="100%">
-      <stop stop-color="#edc1ff"/>
-      <stop offset="1" stop-color="#ae75ff"/>
+    <linearGradient id="switch" gradientUnits="userSpaceOnUse" x1="118" y1="0" x2="546" y2="0">
+      <stop offset="0" stop-color="#b388ff"/>
+      <stop offset="0.38" stop-color="#7d8cff"/>
+      <stop offset="0.72" stop-color="#38c8e8"/>
+      <stop offset="1" stop-color="#4ef0c8"/>
     </linearGradient>
   </defs>
-  <path fill="url(#mint)" d="M36 278C36 177 107 110 210 110H428V54Q428 32 446 45L558 133Q575 147 558 161L446 249Q428 262 428 240V184H210C139 184 99 217 79 282C71 309 36 305 36 278Z"/>
-  <path fill="url(#iris)" transform="rotate(180 300 300)" d="M36 278C36 177 107 110 210 110H428V54Q428 32 446 45L558 133Q575 147 558 161L446 249Q428 262 428 240V184H210C139 184 99 217 79 282C71 309 36 305 36 278Z"/>
-  <path fill="#fff" d="M292 228Q300 207 308 228C318 267 333 282 372 292Q393 300 372 308C333 318 318 333 308 372Q300 393 292 372C282 333 267 318 228 308Q207 300 228 292C267 282 282 267 292 228Z"/>
+  <!-- UniSwitch mark: a U-shaped channel (Uni) that turns upward into an arrow (Switch). -->
+  <path fill="url(#switch)" d="M118 214Q118 188 144 188H172Q198 188 198 214V380C198 438 238 478 300 478C362 478 402 438 402 380V192H338L442 72L546 192H482V380C482 482 402 552 300 552C198 552 118 482 118 380Z"/>
 </svg>
