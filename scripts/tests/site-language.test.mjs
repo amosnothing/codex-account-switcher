@@ -56,3 +56,22 @@ test("same-language, missing and unsupported language parameters do not redirect
     for (const query of ["", "?lang=fr", `?lang=${current}`]) assert.equal(redirect(html, query), undefined, file);
   }
 });
+
+test("UniSwitch pages link to fork releases and credit the upstream project", () => {
+  const base = "https://amosnothing.github.io/codex-account-switcher/";
+  const releases = "https://github.com/amosnothing/codex-account-switcher/releases";
+  for (const file of pages(path.join(root, "site"))) {
+    const html = fs.readFileSync(file, "utf8");
+    const route = path.relative(path.join(root, "site"), file).split(path.sep).join("/").replace(/index\.html$/, "");
+    assert.ok(html.includes(`rel="canonical" href="${base}${route}"`), file);
+    assert.match(html, /<title>.*UniSwitch.*<\/title>/);
+    assert.ok(html.includes('href="https://github.com/liuzhao1225/codex-account-switcher"'), file);
+    assert.match(html, /Zhao Liu.*liuzhao1225/);
+    assert.ok(html.includes(`href="${releases}"`), file);
+    assert.doesNotMatch(html, /liuzhao1225\/codex-account-switcher\/releases|href="[^"]+\.(dmg|exe)"/);
+    if (route === "" || route === "zh-CN/") {
+      for (const client of ["Codex", "Claude Code", "Antigravity"]) assert.ok(html.includes(client));
+      assert.ok(html.includes(`href="${releases}/download/v1.0.1/Codex-Account-Switcher-macos-arm64.zip"`));
+    }
+  }
+});

@@ -511,6 +511,20 @@ main[id] {
   min-width: 0;
 }
 
+.uniswitch-icon {
+  display: block;
+  width: min(100%, 480px);
+  height: auto;
+  margin-inline: auto;
+}
+
+.footer-shell p a,
+.workflow-intro a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .hero-image-frame {
   position: relative;
   width: min(100%, 624px);

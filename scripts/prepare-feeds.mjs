@@ -41,7 +41,10 @@ export async function prepareFeeds({
     import('./prepare-macos-feed.mjs'),
     import('./prepare-windows-feed.mjs'),
   ]);
-  const mac = await prepareMacFeed(fetcher, macOutput, releases);
+  // A manual ZIP release has no Sparkle feed. Still validate any published DMG or appcast.
+  const hasMacAssets = releases.some(release => !release.draft && !release.prerelease &&
+    release.assets.some(asset => asset.name === 'appcast.xml' || asset.name.endsWith('.dmg')));
+  const mac = hasMacAssets ? await prepareMacFeed(fetcher, macOutput, releases) : null;
   const windows = await prepareWindowsFeed(fetcher, windowsOutput, publicKeySpkiBase64, releases);
   return { mac, windows };
 }
@@ -49,7 +52,7 @@ export async function prepareFeeds({
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   prepareFeeds()
     .then(({ mac, windows }) => {
-      console.log(`macOS update feed: ${mac}`);
+      console.log(`macOS update feed: ${mac ?? 'no signed releases yet'}`);
       if (windows) console.log(`Windows update feed: ${windows}`);
       else console.log('Windows update feed: no published release with windows-update.json yet.');
     })

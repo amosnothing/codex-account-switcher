@@ -1,13 +1,13 @@
 {
-  "name": "Codex Account Switcher",
-  "short_name": "Account Switcher",
-  "description": "Native macOS and Windows app for switching Codex accounts and comparing usage.",
+  "name": "UniSwitch",
+  "short_name": "UniSwitch",
+  "description": "Manage Codex, Claude Code and Antigravity accounts on macOS, or Codex on Windows.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f4f6f8",
-  "theme_color": "#2b63ed",
+  "theme_color": "#0d164e",
   "categories": ["developer tools", "utilities", "productivity"],
   "lang": "en",
   "icons": [

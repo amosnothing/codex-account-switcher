@@ -122,3 +122,11 @@ test('prepareFeeds still writes appcast.xml when no Windows feed manifest exists
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Pages supports ZIP-only releases but rejects an incomplete Mac update', async () => {
+  const assets = [{ name: 'Codex-Account-Switcher-macos-arm64.zip' }];
+  const fetcher = async () => Response.json([unifiedRelease('v1.0.1', assets)]);
+  assert.deepEqual(await prepareFeeds({ fetcher }), { mac: null, windows: null });
+  assets.push({ name: 'Codex-Account-Switcher-macos-arm64.dmg' });
+  await assert.rejects(prepareFeeds({ fetcher }), /signed feed/);
+});

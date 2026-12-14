@@ -11,7 +11,7 @@
       <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Codex Account Switcher Sitemap</title>
+        <title>UniSwitch Sitemap</title>
         <style>
           :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
           body { margin: 0; background: #f5f5f7; color: #1d1d1f; }
@@ -39,7 +39,7 @@
       </head>
       <body>
         <main>
-          <h1>Codex Account Switcher Sitemap</h1>
+          <h1>UniSwitch Sitemap</h1>
           <p>This XML sitemap helps search engines discover the English and Simplified Chinese product pages.</p>
           <table>
             <thead>
