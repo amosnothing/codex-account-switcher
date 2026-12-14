@@ -43,6 +43,11 @@ test('Windows cross-language fixtures remain signed for the fork and reject upst
 
 test('UniSwitch keeps its macOS update identity and ships the current menu bar artwork', () => {
   const script = read('scripts/package-local-app.sh');
+  assert.ok(script.includes('APP_DIR="$BUILD_DIR/UniSwitch.app"'));
+  const release = read('.github/workflows/release.yml');
+  assert.ok(release.includes('test "$app_name" = "UniSwitch.app"'));
+  assert.ok(release.includes('ditto "$app_path" "$dmg_root/$app_name"'));
+  assert.ok(release.includes('mounted_app="$mount_point/$app_name"'));
   for (const key of ['CFBundleDisplayName', 'CFBundleName']) {
     assert.ok(script.includes(`${key} -string "UniSwitch"`));
   }

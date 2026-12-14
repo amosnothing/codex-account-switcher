@@ -27,7 +27,7 @@
   English · <a href="README.zh-CN.md">中文</a>
 </p>
 
-![Native macOS Codex Account Switcher showing saved Codex profiles, usage, and account switching from the menu bar](assets/codex-account-switcher-hero.png)
+![Native macOS UniSwitch showing saved Codex profiles, usage, and account switching from the menu bar](assets/codex-account-switcher-hero.png)
 
 <p align="center">Original project by <a href="https://liuzhao1225.github.io/codex-account-switcher/about/creator/">Zhao Liu (GitHub: liuzhao1225)</a> · <a href="https://x.com/liuzhao_666">X</a> · <a href="https://space.bilibili.com/1263732318">Bilibili</a></p>
 
@@ -171,6 +171,8 @@ cd codex-account-switcher
 ./scripts/run-tests.sh
 ./scripts/package-local-app.sh
 ```
+
+The local build produces `UniSwitch.app`. The packaging script prints its full path on the last line.
 
 ### Project layout
 

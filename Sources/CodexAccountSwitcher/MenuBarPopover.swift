@@ -220,7 +220,7 @@ struct MenuBarPopover: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(SwitcherDesign.accent)
                 .accessibilityHidden(true)
-            Text("Account Switcher")
+            Text("UniSwitch")
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
             TimelineView(.periodic(from: .now, by: 60)) { context in

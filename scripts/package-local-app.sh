@@ -20,7 +20,7 @@ fi
 
 swift build "${BUILD_ARGUMENTS[@]}"
 BUILD_DIR=$(swift build "${BUILD_ARGUMENTS[@]}" --show-bin-path)
-APP_DIR="$BUILD_DIR/Codex Account Switcher.app"
+APP_DIR="$BUILD_DIR/UniSwitch.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"

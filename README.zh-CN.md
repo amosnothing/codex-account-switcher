@@ -27,7 +27,7 @@
   <a href="README.md">English</a> · 中文
 </p>
 
-![macOS 菜单栏原生 Codex Account Switcher 界面](assets/codex-account-switcher-hero.zh-CN.png)
+![macOS 菜单栏原生 UniSwitch 界面](assets/codex-account-switcher-hero.zh-CN.png)
 
 <p align="center">由 <a href="https://liuzhao1225.github.io/codex-account-switcher/zh-CN/about/creator/">刘朝 Zhao Liu (GitHub: liuzhao1225)</a> 创建的原项目 · <a href="https://x.com/liuzhao_666">X</a> · <a href="https://space.bilibili.com/1263732318">Bilibili</a></p>
 
@@ -165,6 +165,8 @@ cd codex-account-switcher
 ./scripts/run-tests.sh
 ./scripts/package-local-app.sh
 ```
+
+本地构建生成 `UniSwitch.app`，打包脚本最后一行会输出完整路径。
 
 更多架构与发版说明见 [docs/README.md](docs/README.md)。
 

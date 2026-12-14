@@ -121,7 +121,9 @@ jobs:
 
           export CODESIGN_IDENTITY="$signing_identity"
           app_path=$(./scripts/package-local-app.sh | tail -n 1)
-          app_archive="$RUNNER_TEMP/Codex-Account-Switcher.app.zip"
+          app_name=$(basename "$app_path")
+          test "$app_name" = "UniSwitch.app"
+          app_archive="$RUNNER_TEMP/$app_name.zip"
           artifact=".build/artifacts/Codex-Account-Switcher-macos-arm64.dmg"
           dmg_root="$RUNNER_TEMP/dmg-root"
 
@@ -154,11 +156,11 @@ jobs:
           spctl --assess --type execute --verbose=4 "$app_path"
 
           mkdir -p "$dmg_root"
-          ditto "$app_path" "$dmg_root/Codex Account Switcher.app"
+          ditto "$app_path" "$dmg_root/$app_name"
           cp LICENSE "$dmg_root/LICENSE.txt"
           ln -s /Applications "$dmg_root/Applications"
           hdiutil create \
-            -volname "Codex Account Switcher" \
+            -volname "UniSwitch" \
             -srcfolder "$dmg_root" \
             -format UDZO \
             "$artifact"
@@ -179,7 +181,7 @@ jobs:
           mkdir -p "$mount_point"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" "$artifact"
           mount_attached=true
-          mounted_app="$mount_point/Codex Account Switcher.app"
+          mounted_app="$mount_point/$app_name"
           mounted_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$mounted_app/Contents/Info.plist")
           test "$mounted_version" = "$RELEASE_VERSION"
           mounted_build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$mounted_app/Contents/Info.plist")
