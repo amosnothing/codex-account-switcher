@@ -28,7 +28,7 @@ struct MenuBarPopoverTests {
     }
 
     @Test(arguments: [false, true])
-    func accountHeightIsIndependentOfPreviousPageAndCappedAtThreeRows(
+    func accountHeightIsIndependentOfPreviousPageAndCappedAtFiveRows(
         expandedUsage: Bool
     ) async throws {
         let root = FileManager.default.temporaryDirectory
@@ -36,7 +36,7 @@ struct MenuBarPopoverTests {
         defer { try? FileManager.default.removeItem(at: root) }
         var heights: [Int: CGFloat] = [:]
         var manageHeights: [Int: CGFloat] = [:]
-        for count in [0, 1, 2, 3, 4, 6, 20] {
+        for count in [0, 1, 2, 3, 4, 5, 6, 20] {
             let model = try await makeModel(root: root.appending(path: "\(count)"), accountCount: count)
             await model.setShowsFiveHourUsage(expandedUsage)
             let updater = AppUpdater()
@@ -65,8 +65,11 @@ struct MenuBarPopoverTests {
         #expect(one > empty)
         #expect(two > one)
         #expect(three > two)
-        #expect(heights[4] == three)
-        #expect(heights[20] == three)
+        let fiveRows = try #require(heights[5])
+        // The fourth account is visible without scrolling; the default cap is five rows.
+        #expect(heights[4] ?? 0 > three)
+        #expect(heights[6] == fiveRows)
+        #expect(heights[20] == fiveRows)
         // ManageAccountsView also caps its list height at 6 rows instead of overflowing off-screen.
         #expect(manageHeights[20] == manageHeights[6])
     }
@@ -75,7 +78,7 @@ struct MenuBarPopoverTests {
         let root = FileManager.default.temporaryDirectory.appending(path: "popover-rows-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let large = try await makeModel(root: root.appending(path: "large"), accountCount: 20)
-        let five = try await makeModel(root: root.appending(path: "five"), accountCount: 5)
+        let eight = try await makeModel(root: root.appending(path: "eight"), accountCount: 8)
         let offer = NSSize(width: 400, height: 0)
         func height(_ model: AppModel) -> CGFloat {
             NSHostingController(rootView: MenuBarPopover(
@@ -83,12 +86,28 @@ struct MenuBarPopoverTests {
             )).sizeThatFits(in: offer).height
         }
         let originalHeight = height(large)
-        await large.setPopoverAccountRows(.five)
-        await five.setPopoverAccountRows(.five)
+        await large.setPopoverAccountRows(.eight)
+        await eight.setPopoverAccountRows(.eight)
         #expect(height(large) > originalHeight)
-        #expect(abs(height(large) - height(five)) < 1)
+        #expect(abs(height(large) - height(eight)) < 1)
         let reopened = AccountStore(baseURL: root.appending(path: "large/store"), activeHomeURL: root.appending(path: "large/home"))
-        #expect(try await reopened.loadSettings().popoverAccountRows == .five)
+        #expect(try await reopened.loadSettings().popoverAccountRows == .eight)
+    }
+
+    @Test func legacyThreeRowPreferenceStillShowsFiveRows() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "popover-legacy-rows-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try await makeModel(root: root, accountCount: 20)
+        func height() -> CGFloat {
+            NSHostingController(rootView: MenuBarPopover(
+                model: model, updater: AppUpdater()
+            )).sizeThatFits(in: NSSize(width: 400, height: 0)).height
+        }
+        await model.setPopoverAccountRows(.three)
+        let legacyHeight = height()
+        await model.setPopoverAccountRows(.five)
+        // A saved preference of 3 must not shrink the popover below five visible rows.
+        #expect(abs(height() - legacyHeight) < 1)
     }
 
     @Test func rootRenderingRejectsExcessWindowHeight() async throws {
@@ -140,6 +159,15 @@ struct MenuBarPopoverTests {
         #expect(model.accounts.count == accountCount)
         #expect(model.visibleError == nil)
         return model
+    }
+
+    @Test func scrollFadeHidesOnlyAtTheBottom() {
+        // Content taller than the viewport: the bottom stays below the fold
+        // until scrolled to the end, where it meets the viewport height.
+        #expect(!ScrollableListOverlay<EmptyView>.isAtBottom(contentBottom: 900, viewportHeight: 400))
+        #expect(ScrollableListOverlay<EmptyView>.isAtBottom(contentBottom: 400, viewportHeight: 400))
+        // Content that fits without scrolling never shows the fade.
+        #expect(ScrollableListOverlay<EmptyView>.isAtBottom(contentBottom: 250, viewportHeight: 400))
     }
 }
 

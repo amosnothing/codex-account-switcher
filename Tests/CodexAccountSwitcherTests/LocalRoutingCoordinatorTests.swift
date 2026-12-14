@@ -108,6 +108,26 @@ struct LocalRoutingCoordinatorTests {
         #expect(try Data(contentsOf: active.appending(path: "config.toml")) == config)
     }
 
+    @Test func routingFallsBackToTypedModelWhenModelListIsUnavailable() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "routing-fallback-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "active"))
+        try await store.addManualConfiguration(
+            name: "Gateway", domain: "example.test", key: "fixture-key", modelID: "typed-model")
+        let profile = try #require(try await store.loadRegistry().accounts.first)
+        let coordinator = LocalRoutingCoordinator(
+            store: store, manualConfigurationClient: UnavailableModels())
+        try await coordinator.route(to: profile.id)
+        #expect(coordinator.target?.id == profile.id)
+        #expect(coordinator.modelIDs == ["typed-model"])
+        #expect(coordinator.currentUpstream?.model == "typed-model")
+        let state = try #require(try await store.routingConfigurationState())
+        #expect(state.modelIDs == ["typed-model"])
+        #expect(state.defaultModel == "typed-model")
+        #expect(String(decoding: state.installedConfig, as: UTF8.self).contains("model = \"typed-model\""))
+        try await coordinator.stop()
+    }
+
     @Test func editingTheCurrentRouteRefreshesItsModelKeyAndProtocol() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "routing-edit-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -186,6 +206,12 @@ private struct RoutingValidationFixture: ModelListFetching {
 private struct DomainModels: ModelListFetching {
     func fetchModels(domain: String, key: String) async throws -> [String] {
         domain.contains("one.example.test") ? ["one-z", "one-a"] : ["two-only"]
+    }
+}
+
+private struct UnavailableModels: ModelListFetching {
+    func fetchModels(domain: String, key: String) async throws -> [String] {
+        throw ModelListError.endpointUnavailable
     }
 }
 

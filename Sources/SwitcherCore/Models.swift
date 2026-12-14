@@ -76,6 +76,10 @@ public struct AccountProfile: Codable, Identifiable, Equatable, Hashable, Sendab
         normalizedNote == nil ? nil : nonEmptyEmail
     }
 
+    public var inlineTitle: String {
+        [preferredTitle, labeledEmail].compactMap { $0 }.joined(separator: " ")
+    }
+
     public var confirmationTitle: String {
         normalizedNote ?? displayName
     }
@@ -118,6 +122,7 @@ public enum StatusBarUsageWindow: String, Codable, CaseIterable, Identifiable, S
 
 public enum PopoverAccountRows: Int, Codable, CaseIterable, Sendable {
     case three = 3
+    case four = 4
     case five = 5
     case eight = 8
 }
@@ -136,17 +141,17 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public static let `default` = AppSettings(
         language: .system,
         showsMenuBarPercentage: true,
-        showsFiveHourUsage: false,
+        showsFiveHourUsage: true,
         statusBarUsageWindow: .fiveHour
     )
 
     public init(
         language: AppLanguage,
         showsMenuBarPercentage: Bool = true,
-        showsFiveHourUsage: Bool = false,
+        showsFiveHourUsage: Bool = true,
         statusBarUsageWindow: StatusBarUsageWindow = .fiveHour,
         autoResetEnabled: Bool = false,
-        popoverAccountRows: PopoverAccountRows = .three,
+        popoverAccountRows: PopoverAccountRows = .five,
         lowUsageThreshold: Int? = nil
     ) {
         self.language = language
@@ -168,7 +173,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         showsFiveHourUsage = try container.decodeIfPresent(
             Bool.self,
             forKey: .showsFiveHourUsage
-        ) ?? false
+        ) ?? true
         statusBarUsageWindow = try container.decodeIfPresent(
             StatusBarUsageWindow.self,
             forKey: .statusBarUsageWindow
@@ -179,7 +184,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         popoverAccountRows = try container.decodeIfPresent(
             PopoverAccountRows.self,
             forKey: .popoverAccountRows
-        ) ?? .three
+        ) ?? .five
         lowUsageThreshold = try container.decodeIfPresent(Int.self, forKey: .lowUsageThreshold)
         if let lowUsageThreshold, !Self.lowUsageThresholdRange.contains(lowUsageThreshold) {
             throw DecodingError.dataCorruptedError(

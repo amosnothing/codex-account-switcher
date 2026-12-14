@@ -75,6 +75,8 @@ var targets: [Target] = [
     ]),
     .target(name: "SwitcherCore", dependencies: [
         .target(name: "SwitcherPlatform", condition: .when(platforms: [.windows])),
+    ], linkerSettings: [
+        .linkedLibrary("sqlite3", .when(platforms: [.macOS])),
     ]),
     .executableTarget(name: "SwitcherHost", dependencies: ["SwitcherCore"]),
     .testTarget(name: "SwitcherCoreTests", dependencies: [

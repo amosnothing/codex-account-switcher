@@ -38,7 +38,7 @@
 
 Codex Account Switcher is a free, open-source native app for managing multiple authorized Codex accounts on macOS and Windows. Add personal, work, or client accounts through browser sign-in once, then switch accounts from the macOS menu bar or Windows system tray.
 
-On macOS, adding or editing a manual configuration only saves it. Selecting a manual configuration applies it and restarts Codex Desktop. Automatic routing and OpenAI session compatibility are enabled by default; Responses configurations also support direct connections. Windows retains its close-and-reopen Desktop handoff. Saved credentials and profiles stay on your computer.
+On macOS, adding or editing a manual configuration only saves it. Selecting a manual configuration applies it and restarts Codex Desktop. Automatic routing is enabled by default, while OpenAI session compatibility is off for new configurations; Responses configurations also support direct connections. Windows retains its close-and-reopen Desktop handoff. Saved credentials and profiles stay on your computer.
 
 ## What this fork adds in 1.0.0
 
@@ -96,7 +96,7 @@ Download the macOS ARM64 ZIP and SHA-256 checksum from this fork's [Releases pag
 
 On macOS, editing only saves settings; selecting applies them and restarts Codex. The current manual configuration can be selected again after editing. Confirmation warns that running tasks may be interrupted.
 
-In **Manage Accounts → Add Manual Configuration**, enter a configuration name, API base URL/domain, and API key. Save, then select it in the account list to switch. Windows direct configurations require OpenAI Responses compatibility. On macOS, choose a Responses or Chat Completions upstream; automatic routing is the default, with direct mode available for Responses. OpenAI session compatibility is checked by default and applies only to Responses; disabling it uses a separate provider identity. The Mac editor has no model picker or model ID field. Both connection modes discover upstream models on selection, synchronize the picker, and use the first as the default; legacy pinned models are ignored. Bare domains use `https://domain/v1`; provide the full URL for other paths. Explicit HTTP URLs are supported for local services.
+In **Manage Accounts → Add Manual Configuration**, enter a configuration name, API base URL/domain, and API key. Save, then select it in the account list to switch. Windows direct configurations require OpenAI Responses compatibility. On macOS, choose a Responses or Chat Completions upstream; automatic routing is the default, with direct mode available for Responses. OpenAI session compatibility is off by default for new configurations and applies only to Responses; enabling it keeps the built-in OpenAI provider identity. The Mac editor has no model picker or model ID field. Both connection modes discover upstream models on selection, synchronize the picker, and use the first as the default; legacy pinned models are ignored. Direct mode probes `/v1/responses` before switching and refuses to apply when the upstream only offers Chat Completions, with a prompt to use automatic routing instead. Bare domains use `https://domain/v1`; provide the full URL for other paths. OpenRouter domains are normalized to `https://openrouter.ai/api/v1` automatically, including when you paste `/v1` or the full `/api/v1/responses` URL. Explicit HTTP URLs are supported for local services.
 
 Discovery uses Bearer authentication and the OpenAI-compatible `/v1/models` endpoint, appending `/models` when a version segment already exists. Candidate URLs follow cc-switch’s compatibility-path fallback order, trying another URL only on HTTP 404/405. Both `data[].id` and `models[].slug` / `id` responses are supported, with cancellation and a 15-second timeout per request. Discovered IDs retain upstream order and are deduplicated.
 
@@ -148,6 +148,15 @@ Selecting a routed configuration applies its settings and restarts Desktop; exis
 **Return to Direct** restores the original account and configuration. Keep Switcher running during routing. On exit, choose to restore a saved Codex login and restart, quit only, or cancel. Quit only restores baseline files and retains routing preference for the next launch; existing Codex clients must restart after exit to load the direct endpoint. Private `routing-state.json` includes original credentials: do not share it. External edits during active routing are protected; direct edits made while Switcher is closed become the next restoration baseline. After a forced exit, reopen Switcher to reconnect or return to direct mode.
 
 This is a Codex-specific local router, with a 32 MiB request-body limit and up to eight concurrent connections. It does not expose LAN access or implement cc-switch's aggregation, multi-app routing, or automatic failover.
+
+## Claude Code & Antigravity accounts
+
+The menu-bar popover, Manage Accounts, and Settings all share a prominent client selector (**Codex / Claude Code / Antigravity**), so every tool always shows its own account list and its own settings section — Codex keeps its full feature set, the other tools get the same list/save/switch/delete treatment:
+
+- **Save Current Login** parks the live login (Claude Code: Keychain `Claude Code-credentials` first, then `~/.claude/.credentials.json`, plus the `oauthAccount`/`userID` identity keys in `~/.claude.json`; Antigravity: Keychain `gemini`/`antigravity`, the `~/.gemini` token files, and editor `state.vscdb` rows). Switching back first parks the current login, then applies the selected one and rolls back on failure.
+- **Claude Code** shares projects/settings/history across accounts — only credentials and identity keys change. Restart running `claude` sessions to pick up the new account.
+- **Antigravity**: if the app is running it is quit before switching (save work first) and reopened afterwards (configurable in Antigravity settings). Saved bundles live under `tool-accounts/` in the app data directory with `0600` files; treat them like the tools' own credential files.
+- **Per-tool settings**: Claude Code settings control credentials-file mirroring and the config directory; Antigravity settings control reopen-after-switch and the Gemini directory. Settings are persisted per tool and applied on the next switch.
 
 ## Privacy & Architecture
 

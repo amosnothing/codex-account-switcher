@@ -8,6 +8,27 @@ public protocol ModelListFetching: Sendable {
     func fetchModels(domain: String, key: String) async throws -> [String]
 }
 
+/// Whether an upstream actually speaks the Responses wire format. Codex no longer
+/// supports `wire_api = "chat"`, so a direct connection is only possible when the
+/// provider exposes `/responses`. A transport failure is reported as unknown so a
+/// transient network problem never blocks a switch by itself.
+public enum ResponsesEndpointSupport: Equatable, Sendable {
+    case supported
+    case unsupported
+    case unknown
+}
+
+public protocol ResponsesCapabilityChecking: Sendable {
+    func responsesSupport(domain: String, key: String) async -> ResponsesEndpointSupport
+}
+
+public extension ModelListFetching {
+    /// Clients without a capability probe (for example test fixtures) stay compatible.
+    func responsesSupport(domain: String, key: String) async -> ResponsesEndpointSupport {
+        await (self as? ResponsesCapabilityChecking)?.responsesSupport(domain: domain, key: key) ?? .unknown
+    }
+}
+
 public extension ModelListFetching {
     func fetchModelCatalog(domain: String, key: String) async throws -> [RoutedModel] {
         try await fetchModels(domain: domain, key: key).map { RoutedModel(id: $0) }
@@ -15,6 +36,28 @@ public extension ModelListFetching {
 
     func fetchDetailedModelCatalog(domain: String, key: String) async throws -> [RoutedModel] {
         try await fetchModelCatalog(domain: domain, key: key)
+    }
+
+    /// Fetch with a manually entered model as fallback for services that expose
+    /// no usable model list. Authentication and cancellation always propagate:
+    /// a typed model cannot fix a rejected key or an aborted operation.
+    func fetchModels(domain: String, key: String, fallbackModelID: String?) async throws -> [String] {
+        try await fetchDetailedModelCatalog(domain: domain, key: key, fallbackModelID: fallbackModelID).map(\.id)
+    }
+
+    func fetchDetailedModelCatalog(domain: String, key: String, fallbackModelID: String?) async throws -> [RoutedModel] {
+        do {
+            return try await fetchDetailedModelCatalog(domain: domain, key: key)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as ModelListError where error == .authentication {
+            throw error
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            let fallback = fallbackModelID?.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let fallback, ManualAPIConfiguration.validModelID(fallback) else { throw error }
+            return [RoutedModel(id: fallback)]
+        }
     }
 }
 
@@ -54,7 +97,7 @@ public enum ModelListError: Error, Equatable, Sendable, LocalizedError {
     public var errorDescription: String? { message(language: .english) }
 }
 
-public struct ModelListClient: ModelListFetching {
+public struct ModelListClient: ModelListFetching, ResponsesCapabilityChecking {
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
     private let transport: Transport
     private static let maximumResponseBytes = 1_048_576
@@ -64,6 +107,30 @@ public struct ModelListClient: ModelListFetching {
     }
 
     public init(transport: @escaping Transport) { self.transport = transport }
+
+    public func responsesSupport(domain: String, key: String) async -> ResponsesEndpointSupport {
+        guard let input = try? ManualAPIConfiguration(name: "Probe", domain: domain, key: key),
+            let url = URL(
+                string: input.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/responses")
+        else { return .unknown }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(input.key)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // An intentionally invalid body makes a real Responses endpoint reject the
+        // request before any inference, while still proving that the path exists.
+        request.httpBody = Data("{}".utf8)
+        do {
+            let (_, response) = try await transport(request)
+            switch response.statusCode {
+            case 404, 405: return .unsupported
+            case 200..<600: return .supported
+            default: return .unknown
+            }
+        } catch {
+            return .unknown
+        }
+    }
 
     public func fetchModels(domain: String, key: String) async throws -> [String] {
         try await fetchDetailedModelCatalog(domain: domain, key: key).map(\.id)

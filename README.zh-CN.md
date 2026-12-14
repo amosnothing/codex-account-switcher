@@ -38,7 +38,7 @@
 
 Codex Account Switcher 是一款免费开源的 macOS 与 Windows 原生多账号切换工具。通过浏览器登录保存你的个人、工作或授权客户账号后，即可在 macOS 菜单栏或 Windows 系统托盘中查看额度并安全切换。
 
-macOS 添加、编辑手动配置只保存设置；选择手动配置时应用设置并重启 Codex Desktop。手动配置默认自动路由，也可选择 Responses 直连；默认兼容 OpenAI 历史会话。Windows 保留原有的关闭并重开 Desktop 的切换流程。账号凭证与配置保存在本机。
+macOS 添加、编辑手动配置只保存设置；选择手动配置时应用设置并重启 Codex Desktop。手动配置默认自动路由，也可选择 Responses 直连；新建配置默认不兼容 OpenAI 历史会话。Windows 保留原有的关闭并重开 Desktop 的切换流程。账号凭证与配置保存在本机。
 
 ## 这个分支在 1.0.0 中增加了什么
 
@@ -96,7 +96,7 @@ macOS 添加、编辑手动配置只保存设置；选择手动配置时应用�
 
 macOS 编辑只保存配置，不立即应用、不重启 Codex。选择配置时应用并重启；当前配置也可再次选择。重启可能中断运行中的任务，选择前会确认。
 
-在“管理账号 → 手动添加配置”填写配置名、API 地址 / 域名和 API 密钥，保存后从账号列表选择配置并确认切换。Windows 直连要求服务兼容 OpenAI Responses，macOS 可选择 Responses 或 Chat Completions 上游；仅填写域名时使用 `https://域名/v1`，非标准路径请填写完整地址（例如 `https://example.com/api/v1`）。HTTP 地址也支持，适用于本地服务。配置名仅用于列表展示。macOS 默认使用自动路由，也支持 Responses 直连。默认勾选“兼容 OpenAI 会话”，仅对 Responses 生效；取消勾选则使用独立 Provider。两种连接模式在选择时获取模型列表，保持顺序并以首个模型为默认值，无需手动填写模型 ID。直连不提供 Chat Completions 转换，且上游仍需支持原会话请求的模型。
+在“管理账号 → 手动添加配置”填写配置名、API 地址 / 域名和 API 密钥，保存后从账号列表选择配置并确认切换。Windows 直连要求服务兼容 OpenAI Responses，macOS 可选择 Responses 或 Chat Completions 上游；仅填写域名时使用 `https://域名/v1`，非标准路径请填写完整地址（例如 `https://example.com/api/v1`）；OpenRouter 会自动归一化为 `https://openrouter.ai/api/v1`，填 `/v1` 或完整 `/api/v1/responses` 也可以。HTTP 地址也支持，适用于本地服务。配置名仅用于列表展示。macOS 默认使用自动路由，也支持 Responses 直连。新建配置默认关闭“兼容 OpenAI 会话”，仅对 Responses 生效；勾选后可保留原 OpenAI Provider 身份。两种连接模式在选择时获取模型列表，保持顺序并以首个模型为默认值，无需手动填写模型 ID。直连不提供 Chat Completions 转换，且上游仍需支持原会话请求的模型；切换直连前会探测 `/v1/responses`，若上游只提供 Chat Completions 则阻止切换并提示改用自动路由。
 
 模型查询使用 Bearer 密钥请求 OpenAI 兼容的 `/v1/models`；地址已有 `/v1`、`/v4` 等版本路径时追加 `/models`，并采用 cc-switch 的兼容路径回退顺序（仅遇到 404/405 时尝试下一地址）。兼容 `data[].id`、`models[].slug` / `id` 返回格式，支持取消、15 秒单次请求超时；模型列表保持上游顺序并去重。
 
@@ -110,7 +110,7 @@ macOS 编辑只保存配置，不立即应用、不重启 Codex。选择配置�
 
 ## 在原 OpenAI 会话中续聊（macOS Responses）
 
-默认勾选“兼容 OpenAI 会话”的 **Responses** 配置保留 Codex 内置的 `openai` Provider 身份，
+勾选了“兼容 OpenAI 会话”的 **Responses** 配置保留 Codex 内置的 `openai` Provider 身份，
 通过 `openai_base_url` 连接本机路由。切换上游不会再为原 OpenAI 会话换成随机的
 `switcher_*` Provider，也不会修改或复制历史会话文件。
 
@@ -142,6 +142,15 @@ macOS 编辑只保存配置，不立即应用、不重启 Codex。选择配置�
 “回到直连”会恢复进入路由前的账号和配置。使用路由时须保持 Switcher 运行；退出时会提醒路由停止将影响当前模型，可选择切回已保存的 Codex 登录并重启 Codex、仅退出或取消。选择仅退出会恢复退出前的连接基线，并在下次启动接回路由。退出后已有 Codex 客户端需重启以读取直连地址。`routing-state.json` 是私有恢复文件，含原始凭证，不要分享。路由运行期间外部修改配置会阻止自动覆盖；Switcher 关闭期间的直连修改会在重开时保留。进程被强制结束后，可重新启动 Switcher 恢复路由，或在应用内回到直连。
 
 此实现面向本机 Codex 的 Responses 请求，不是通用 HTTP 代理；请求体最大 32 MiB、并发最多 8 个，不开放局域网访问。不包含 cc-switch 的聚合、多应用转发或自动故障转移。
+
+## Claude Code 与 Antigravity 账号
+
+菜单栏弹窗、「管理账号」与「设置」顶部共用一个醒目的客户端切换器（**Codex / Claude Code / Antigravity**），每个工具始终展示自己的账号列表与专属设置分区——Codex 保留全部功能，其他工具同样具备列表/保存/切换/删除：
+
+- **保存当前登录**会存档当前登录（Claude Code：优先钥匙串 `Claude Code-credentials`，其次 `~/.claude/.credentials.json`，以及 `~/.claude.json` 中的 `oauthAccount`/`userID` 身份键；Antigravity：钥匙串 `gemini`/`antigravity`、`~/.gemini` 令牌文件与编辑器 `state.vscdb` 行）。切换前会先存档当前登录，应用失败时自动回滚。
+- **Claude Code** 的项目/设置/历史在账号间共享，只替换凭据与身份键；重启正在运行的 `claude` 会话即可使用新账号。
+- **Antigravity**：若 App 正在运行，切换前会退出（请先保存工作）、切换后重新打开。存档位于应用数据目录 `tool-accounts/`（文件权限 `0600`），请按工具自身凭据文件对待。
+- **分工具设置**：Claude Code 设置可控制是否同步凭据文件、配置目录覆盖；Antigravity 设置可控制切换后是否重开、Gemini 目录覆盖。设置按工具持久化，下次切换即生效。
 
 ## 隐私与工程边界
 

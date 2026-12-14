@@ -35,11 +35,55 @@ struct AccountSelectionAppearanceTests {
         }
     }
 
-    private func row(active: Bool, language: AppLanguage) -> some View {
+    @Test(arguments: [AppLanguage.english, .simplifiedChinese, .italian])
+    func equalQuotaPercentagesHaveAlignedBars(language: AppLanguage) throws {
+        let image = try render(row(active: false, language: language, weeklyRemaining: 61), scheme: .light)
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        var bars: [ClosedRange<Int>] = []
+        var currentBar: ClosedRange<Int>?
+        for y in 0..<image.height {
+            let accentPixels = (68..<(image.width - 12)).filter { x in
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
+                return color.greenComponent - color.redComponent > 0.13
+                    && color.blueComponent - color.redComponent > 0.13
+            }
+            if let first = accentPixels.first, let last = accentPixels.last, last - first > 15 {
+                if currentBar.map({ last - first > $0.upperBound - $0.lowerBound }) ?? true {
+                    currentBar = first...last
+                }
+            } else if let bar = currentBar {
+                bars.append(bar)
+                currentBar = nil
+            }
+        }
+        #expect(bars.count == 2)
+        #expect(bars.first == bars.last)
+    }
+
+    @Test
+    func rowsStayCompactEnoughToShowFiveWithoutScrolling() throws {
+        let expandedHeight = try render(row(active: false, language: .simplifiedChinese), scheme: .light).height
+        let manual = AccountRow(
+            account: AccountProfile(
+                id: UUID(), displayName: "openrouter", email: nil,
+                accountID: nil, createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+                apiBaseURL: "https://openrouter.ai/api/v1"),
+            usageState: .idle, subscription: nil, subscriptionState: .idle,
+            isActive: true, language: .simplifiedChinese, showsFiveHourUsage: true,
+            now: Date(timeIntervalSince1970: 1_799_800_000))
+        let manualHeight = try render(manual, scheme: .light).height
+        // 5 expanded rows at this height plus header/footer fit a typical popover
+        // without the account list scrolling.
+        #expect(expandedHeight <= 88)
+        #expect(manualHeight <= 72)
+        #expect(manualHeight < expandedHeight)
+    }
+
+    private func row(active: Bool, language: AppLanguage, weeklyRemaining: Int = 94) -> some View {
         AccountRow(
             account: AccountProfile(id: UUID(), displayName: "Workspace", email: "workspace@example.test",
                 accountID: "fixture", createdAt: Date(timeIntervalSince1970: 1_800_000_000)),
-            usageState: .loaded(WeeklyUsage(remainingPercent: 94,
+            usageState: .loaded(WeeklyUsage(remainingPercent: weeklyRemaining,
                 resetsAt: Date(timeIntervalSince1970: 1_800_000_000), fiveHourRemainingPercent: 61,
                 fiveHourResetsAt: Date(timeIntervalSince1970: 1_799_900_000))),
             subscription: nil, subscriptionState: .idle, isActive: active,

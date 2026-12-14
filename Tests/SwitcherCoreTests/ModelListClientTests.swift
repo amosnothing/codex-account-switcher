@@ -160,6 +160,23 @@ struct ModelListClientTests {
         }
     }
 
+    @Test func detectsResponsesCapabilityWithoutStartingInference() async throws {
+        let probe = ModelRequestProbe()
+        let missing = ModelListClient { request in
+            await probe.record(request)
+            return try response(request, status: 405, body: "")
+        }
+        #expect(await missing.responsesSupport(domain: "https://example.test/api/v1/", key: "key") == .unsupported)
+        let request = try #require(await probe.requests.first)
+        #expect(request.url?.absoluteString == "https://example.test/api/v1/responses")
+        #expect(request.httpMethod == "POST")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer key")
+        let invalidBody = ModelListClient { request in try response(request, status: 400, body: "") }
+        #expect(await invalidBody.responsesSupport(domain: "example.test", key: "key") == .supported)
+        let offline = ModelListClient { _ in throw URLError(.cannotConnectToHost) }
+        #expect(await offline.responsesSupport(domain: "example.test", key: "key") == .unknown)
+    }
+
     @Test func invalidInputsNeverSendARequest() async {
         let probe = ModelRequestProbe()
         let client = ModelListClient { request in

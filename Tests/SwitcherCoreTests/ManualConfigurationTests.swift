@@ -19,6 +19,24 @@ struct ManualConfigurationTests {
     }
 
     @Test(arguments: [
+        "openrouter.ai", "https://openrouter.ai", "https://openrouter.ai/v1",
+        "https://openrouter.ai/api/v1/responses",
+    ])
+    func normalizesOpenRouterBaseURL(domain: String) throws {
+        let input = try ManualAPIConfiguration(name: "Router", domain: domain, key: "fixture-key")
+        #expect(input.baseURL == "https://openrouter.ai/api/v1")
+    }
+
+    @Test func legacyOpenRouterBaseIsWrittenWithVendorPrefix() throws {
+        let profile = AccountProfile(id: UUID(), displayName: "OpenRouter", email: nil,
+            accountID: nil, createdAt: Date(), apiBaseURL: "https://openrouter.ai/v1")
+        let config = try ManualAPIConfiguration.config(original: Data(), profile: profile)
+        let text = String(decoding: config, as: UTF8.self)
+        #expect(text.contains("base_url = \"https://openrouter.ai/api/v1\""))
+        #expect(!text.contains("base_url = \"https://openrouter.ai/v1\""))
+    }
+
+    @Test(arguments: [
         "ftp://example.test", "https://user:pass@example.test/v1", "https://example.test?key=secret",
         "https://example.test/#fragment", "https://", "https://bad host/v1",
     ])

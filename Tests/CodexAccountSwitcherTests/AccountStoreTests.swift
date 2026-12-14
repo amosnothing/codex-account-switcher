@@ -404,10 +404,15 @@ struct AccountStoreTests {
         let legacySettings = try await fixture.store.loadSettings()
         #expect(legacySettings.language == .english)
         #expect(legacySettings.showsMenuBarPercentage)
-        #expect(!legacySettings.showsFiveHourUsage)
-        #expect(!AppSettings.default.showsFiveHourUsage)
+        #expect(legacySettings.showsFiveHourUsage)
+        #expect(AppSettings.default.showsFiveHourUsage)
+        #expect(AppSettings(language: .english).showsFiveHourUsage)
+        let weeklyOnly = try JSONDecoder().decode(
+            AppSettings.self, from: Data(#"{"showsFiveHourUsage":false}"#.utf8)
+        )
+        #expect(!weeklyOnly.showsFiveHourUsage)
         #expect(legacySettings.statusBarUsageWindow == .fiveHour)
-        #expect(legacySettings.popoverAccountRows == .three)
+        #expect(legacySettings.popoverAccountRows == .five)
         #expect(legacySettings.lowUsageThreshold == nil)
 
         let updatedSettings = AppSettings(

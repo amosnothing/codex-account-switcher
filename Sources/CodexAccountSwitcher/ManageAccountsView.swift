@@ -20,10 +20,17 @@ struct ManageAccountsView: View {
 
             Divider()
 
+            if page == .accounts {
+                ClientToolPicker(model: model)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                Divider()
+            }
+
             Group {
                 switch page {
                 case .accounts:
-                    accountList
+                    toolAccountList
                 case .route(let account):
                     routePage(account)
                 case .editManualConfiguration(let account):
@@ -31,6 +38,8 @@ struct ManageAccountsView: View {
                         .id(account.id)
                 case .manualConfiguration:
                     ManualConfigurationForm(model: model) { page = .accounts }
+                case .openRouterConfiguration:
+                    ManualConfigurationForm(model: model, draft: .openRouter()) { page = .accounts }
                 case .editNote(let account):
                     editNote(account)
                 case .remove(let account):
@@ -57,6 +66,8 @@ struct ManageAccountsView: View {
             model.text("edit_manual_configuration")
         case .manualConfiguration:
             model.text("add_manual_configuration")
+        case .openRouterConfiguration:
+            model.text("add_openrouter_configuration")
         case .editNote:
             model.text("edit_account_note")
         case .remove(let account):
@@ -68,8 +79,22 @@ struct ManageAccountsView: View {
         switch page {
         case .accounts:
             onBack()
-        case .remove, .editNote, .manualConfiguration, .editManualConfiguration, .route:
+        case .remove, .editNote, .manualConfiguration, .openRouterConfiguration, .editManualConfiguration, .route:
             page = .accounts
+        }
+    }
+
+    /// The account list belongs to the selected client tool: Codex keeps its
+    /// full list; Claude Code / Antigravity get the same list treatment.
+    @ViewBuilder
+    private var toolAccountList: some View {
+        switch model.selectedClientTool {
+        case .codex:
+            accountList
+        case .claudeCode:
+            ScrollView { ToolAccountsView(model: model, tool: .claudeCode) }
+        case .antigravity:
+            ScrollView { ToolAccountsView(model: model, tool: .antigravity) }
         }
     }
 
@@ -144,16 +169,29 @@ struct ManageAccountsView: View {
                 .buttonStyle(QuietButtonStyle())
                 .disabled((model.isMutating || model.isRoutingBusy) && !model.isAddingAccount)
 
-                Button {
-                    page = .manualConfiguration
-                } label: {
-                    Label(model.text("add_manual_configuration"), systemImage: "server.rack")
-                        .font(.system(size: 12, weight: .medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .frame(height: 34)
+                HStack(spacing: 6) {
+                    Button {
+                        page = .manualConfiguration
+                    } label: {
+                        Label(model.text("add_manual_configuration"), systemImage: "server.rack")
+                            .font(.system(size: 12, weight: .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .frame(height: 34)
+                    }
+                    .buttonStyle(QuietButtonStyle())
+
+                    Button {
+                        page = .openRouterConfiguration
+                    } label: {
+                        Label(model.text("add_openrouter_configuration"), systemImage: "network")
+                            .font(.system(size: 12, weight: .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .frame(height: 34)
+                    }
+                    .buttonStyle(QuietButtonStyle())
                 }
-                .buttonStyle(QuietButtonStyle())
                 .disabled((model.isMutating || model.isRoutingBusy) || model.isAddingAccount)
 
                 Button {
@@ -199,12 +237,31 @@ struct ManageAccountsView: View {
     }
 
     private func managedRows(_ accounts: [AccountProfile]) -> some View {
-        VStack(spacing: 6) {
-            ForEach(accounts) { account in
-                managedAccountRow(account)
+        let codexAccounts = accounts.filter { !$0.isManualConfiguration }
+        let manualAccounts = accounts.filter { $0.isManualConfiguration }
+        return VStack(spacing: 10) {
+            if !codexAccounts.isEmpty {
+                accountSection(title: model.text("codex_accounts_section"), accounts: codexAccounts)
+            }
+            if !manualAccounts.isEmpty {
+                accountSection(title: model.text("manual_accounts_section"), accounts: manualAccounts)
             }
         }
         .padding(12)
+    }
+
+    private func accountSection(title: String, accounts: [AccountProfile]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+            VStack(spacing: 6) {
+                ForEach(accounts) { account in
+                    managedAccountRow(account)
+                }
+            }
+        }
     }
 
     private var signInHint: some View {
@@ -279,7 +336,7 @@ struct ManageAccountsView: View {
     }
 
     private func managedAccountRow(_ account: AccountProfile) -> some View {
-        let title = account.preferredTitle
+        let title = account.inlineTitle
         return HStack(spacing: 9) {
             if model.accounts.count > 1 {
                 Image(systemName: "line.3.horizontal")
@@ -297,19 +354,24 @@ struct ManageAccountsView: View {
                 .foregroundStyle(.secondary)
                 .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: title)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .help(title)
-                if let email = account.labeledEmail {
-                    Text(verbatim: email)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(email)
+                if account.isManualConfiguration {
+                    HStack(spacing: 3) {
+                        Image(systemName: account.resolvedConnectionMode == .direct ? "bolt.fill" : "arrow.triangle.branch")
+                            .font(.system(size: 8, weight: .semibold))
+                        Text(
+                            model.text(
+                                account.resolvedConnectionMode == .direct
+                                    ? "manual_connection_direct" : "manual_connection_routing")
+                        )
+                    }
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
                 }
             }
 
@@ -393,10 +455,11 @@ struct ManageAccountsView: View {
     }
 }
 
-private enum ManageAccountsPage {
+private enum ManageAccountsPage: Equatable {
     case editManualConfiguration(AccountProfile)
     case route(AccountProfile)
     case manualConfiguration
+    case openRouterConfiguration
     case accounts
     case remove(AccountProfile)
     case editNote(AccountProfile)
@@ -405,6 +468,7 @@ private enum ManageAccountsPage {
         switch self {
         case .accounts: 0
         case .manualConfiguration: 1
+        case .openRouterConfiguration: 1
         case .editManualConfiguration: 2
         case .route: 3
         case .editNote: 4
@@ -457,9 +521,85 @@ struct CappedScrollList<Item, Content: View>: View {
                 .accessibilityHidden(true)
                 .frame(maxHeight: maxHeight)
                 .overlay {
-                    ScrollView { content(items) }
+                    ScrollableListOverlay { content(items) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Wraps a scrollable list with a bottom fade that hints at more content,
+/// plus a subtle "scroll for more" affordance while the list can scroll down.
+struct ScrollableListOverlay<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var atBottom = false
+
+    /// In the scroll view's named coordinate space the content bottom sits at
+    /// the viewport height once scrolled to the end, and below it when the
+    /// content fits without scrolling.
+    static func isAtBottom(contentBottom: CGFloat, viewportHeight: CGFloat) -> Bool {
+        contentBottom <= viewportHeight + 1
+    }
+
+    var body: some View {
+        ScrollView {
+            content()
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: ScrollReachabilityKey.self,
+                            value: ScrollMetrics(
+                                contentBottom: geo.frame(in: .named("scrollable-list")).maxY)
+                        )
+                    }
+                )
+        }
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: ScrollReachabilityKey.self,
+                    value: ScrollMetrics(viewportHeight: geo.size.height)
+                )
+            })
+        .coordinateSpace(name: "scrollable-list")
+        .onPreferenceChange(ScrollReachabilityKey.self) { metrics in
+            atBottom = Self.isAtBottom(
+                contentBottom: metrics.contentBottom, viewportHeight: metrics.viewportHeight)
+        }
+        .overlay(alignment: .bottom) {
+            bottomFade
+        }
+    }
+
+    private var bottomFade: some View {
+        LinearGradient(
+            colors: [
+                SwitcherDesign.canvas.opacity(0),
+                SwitcherDesign.canvas.opacity(0.85),
+                SwitcherDesign.canvas,
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: 22)
+        .allowsHitTesting(false)
+        .opacity(atBottom ? 0 : 1)
+        .animation(.easeOut(duration: 0.2), value: atBottom)
+    }
+}
+
+private struct ScrollMetrics: Equatable {
+    var contentBottom: CGFloat = .greatestFiniteMagnitude
+    var viewportHeight: CGFloat = 0
+}
+
+private struct ScrollReachabilityKey: PreferenceKey {
+    static let defaultValue = ScrollMetrics()
+    static func reduce(value: inout ScrollMetrics, nextValue: () -> ScrollMetrics) {
+        let next = nextValue()
+        value.contentBottom = min(value.contentBottom, next.contentBottom)
+        if next.viewportHeight > 0 {
+            value.viewportHeight = next.viewportHeight
         }
     }
 }

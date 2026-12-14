@@ -5,6 +5,8 @@ struct SettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updater: AppUpdater
     let onBack: () -> Void
+    @ViewState private var claudeDirDraft = ""
+    @ViewState private var geminiDirDraft = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,6 +16,128 @@ struct SettingsView: View {
                 onBack: onBack
             )
             Divider()
+
+            ClientToolPicker(model: model)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            Divider()
+            toolSettingsContent
+        }
+        .background(SwitcherDesign.canvas)
+        .tint(SwitcherDesign.accent)
+        .accentColor(SwitcherDesign.accent)
+        .font(SwitcherDesign.body)
+        .controlSize(.small)
+        .onAppear { model.refreshLaunchAtLoginStatus(); model.loadToolAccounts() }
+    }
+
+    @ViewBuilder
+    private var toolSettingsContent: some View {
+        switch model.selectedClientTool {
+        case .codex:
+            codexSettings
+        case .claudeCode:
+            claudeToolSettings
+        case .antigravity:
+            antigravityToolSettings
+        }
+    }
+
+    private var claudeToolSettings: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                sectionLabel("settings_claude_code")
+                VStack(spacing: 0) {
+                    settingRow("tool_mirror_credentials_file") {
+                        settingSwitch(
+                            "tool_mirror_credentials_file",
+                            isOn: Binding(
+                                get: { model.toolClientSettings.claudeMirrorCredentialsFile },
+                                set: { model.setClaudeMirrorCredentialsFile($0) }
+                            ))
+                    }
+                    Text(model.text("tool_mirror_hint"))
+                        .foregroundStyle(.secondary)
+                        .modifier(SettingsDetail())
+                    rowDivider
+                    settingRow("tool_config_dir") {
+                        Text(model.resolvedClaudeConfigDirPath)
+                            .font(.system(size: 11).monospaced())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(model.text("tool_config_dir_hint"))
+                            .foregroundStyle(.secondary)
+                        TextField(model.text("tool_dir_override_placeholder"), text: $claudeDirDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { model.setClaudeConfigDirOverride(claudeDirDraft) }
+                            .onAppear { claudeDirDraft = model.toolClientSettings.claudeConfigDirOverride }
+                    }
+                    .modifier(SettingsDetail())
+                    rowDivider
+                    settingRow("tool_current") {
+                        Text(model.toolLiveIdentities[.claudeCode] ?? "—")
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .modifier(SurfaceCard())
+                .padding(.horizontal, 12)
+            }
+            .padding(.bottom, 12)
+        }
+        .frame(height: 550)
+    }
+
+    private var antigravityToolSettings: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                sectionLabel("settings_antigravity")
+                VStack(spacing: 0) {
+                    settingRow("tool_reopen_antigravity") {
+                        settingSwitch(
+                            "tool_reopen_antigravity",
+                            isOn: Binding(
+                                get: { model.toolClientSettings.antigravityReopenAfterSwitch },
+                                set: { model.setAntigravityReopenAfterSwitch($0) }
+                            ))
+                    }
+                    Text(model.text("tool_reopen_hint"))
+                        .foregroundStyle(.secondary)
+                        .modifier(SettingsDetail())
+                    rowDivider
+                    settingRow("tool_gemini_dir") {
+                        Text(model.resolvedGeminiDirPath)
+                            .font(.system(size: 11).monospaced())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(model.text("tool_gemini_dir_hint"))
+                            .foregroundStyle(.secondary)
+                        TextField(model.text("tool_dir_override_placeholder"), text: $geminiDirDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { model.setAntigravityGeminiDirOverride(geminiDirDraft) }
+                            .onAppear { geminiDirDraft = model.toolClientSettings.antigravityGeminiDirOverride }
+                    }
+                    .modifier(SettingsDetail())
+                    rowDivider
+                    settingRow("tool_current") {
+                        Text(model.toolLiveIdentities[.antigravity] ?? "—")
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .modifier(SurfaceCard())
+                .padding(.horizontal, 12)
+            }
+            .padding(.bottom, 12)
+        }
+        .frame(height: 550)
+    }
+
+    private var codexSettings: some View {
 
             ScrollView {
                 VStack(spacing: 0) {
@@ -81,11 +205,18 @@ struct SettingsView: View {
                             Picker(
                                 model.text("popover_account_rows"),
                                 selection: Binding(
-                                    get: { model.settings.popoverAccountRows },
+                                    // Legacy saved values below five are treated as five.
+                                    get: {
+                                        PopoverAccountRows(
+                                            rawValue: max(
+                                                model.settings.popoverAccountRows.rawValue,
+                                                PopoverAccountRows.five.rawValue))
+                                            ?? .five
+                                    },
                                     set: { rows in Task { await model.setPopoverAccountRows(rows) } }
                                 )
                             ) {
-                                ForEach(PopoverAccountRows.allCases, id: \.self) { rows in
+                                ForEach([PopoverAccountRows.five, .eight], id: \.self) { rows in
                                     Text(rows.rawValue.formatted()).tag(rows)
                                 }
                             }
@@ -195,13 +326,6 @@ struct SettingsView: View {
                 .padding(.bottom, 12)
             }
             .frame(height: 550)
-        }
-        .background(SwitcherDesign.canvas)
-        .tint(SwitcherDesign.accent)
-        .accentColor(SwitcherDesign.accent)
-        .font(SwitcherDesign.body)
-        .controlSize(.small)
-        .onAppear { model.refreshLaunchAtLoginStatus() }
     }
 
     private var rowDivider: some View {

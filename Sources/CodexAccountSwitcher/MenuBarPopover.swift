@@ -7,6 +7,7 @@ struct MenuBarPopover: View {
     @ObservedObject var updater: AppUpdater
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var page: PopoverPage = .accounts
+    @ViewState private var pendingToolSwitch: ToolAccountProfile?
     @ViewState private var accountListMaxHeight = Self.accountListMaxHeight(on: NSScreen.main)
 
     var body: some View {
@@ -35,7 +36,7 @@ struct MenuBarPopover: View {
                         page = .accounts
                     }
                 case .confirmSwitch(let account):
-                    SwitchConfirmationPage(
+                    AccountConfirmationPage(
                         model: model,
                         account: account,
                         onCancel: {
@@ -45,6 +46,18 @@ struct MenuBarPopover: View {
                             page = .accounts
                             Task { await model.switchAccount(to: account.id) }
                         }
+                    )
+                    .disabled(updater.isInstalling)
+                case .confirmReset(let account):
+                    AccountConfirmationPage(
+                        model: model,
+                        account: account,
+                        onCancel: { page = .accounts },
+                        onConfirm: {
+                            page = .accounts
+                            Task { await model.redeemDisplayedAccountReset(id: account.id) }
+                        },
+                        isReset: true
                     )
                     .disabled(updater.isInstalling)
                 }
@@ -75,10 +88,34 @@ struct MenuBarPopover: View {
     private var accountPage: some View {
         VStack(spacing: 0) {
             accountHeader
-            if let target = model.routingTarget {
+            ClientToolPicker(model: model)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .onAppear { model.loadToolAccounts() }
+                .alert(
+                    pendingToolSwitch?.displayTitle ?? "",
+                    isPresented: Binding(
+                        get: { pendingToolSwitch != nil },
+                        set: { if !$0 { pendingToolSwitch = nil } }
+                    )
+                ) {
+                    Button(model.text("tool_switch")) {
+                        if let profile = pendingToolSwitch {
+                            Task { await model.switchToolAccount(profile) }
+                        }
+                        pendingToolSwitch = nil
+                    }
+                    Button(model.text("cancel"), role: .cancel) { pendingToolSwitch = nil }
+                } message: {
+                    if let profile = pendingToolSwitch {
+                        Text(model.text(profile.tool == .claudeCode ? "claude_restart_hint" : "antigravity_restart_hint"))
+                    }
+                }
+            Divider()
+            if model.selectedClientTool == .codex, let target = model.routingTarget {
                 StatusNotice(text: model.format("routing_active", target.preferredTitle))
             }
-            if !model.activeIdentityConfirmed && model.routingTarget == nil {
+            if model.selectedClientTool == .codex, !model.activeIdentityConfirmed, model.routingTarget == nil {
                 HStack(spacing: 8) {
                     Text(model.text("active_unconfirmed"))
                         .lineLimit(1)
@@ -96,6 +133,8 @@ struct MenuBarPopover: View {
                 .background(.orange.opacity(0.08))
             }
 
+            switch model.selectedClientTool {
+            case .codex:
             if model.accounts.isEmpty {
                 Label(model.text("no_accounts"), systemImage: "person.crop.circle.badge.plus")
                     .font(SwitcherDesign.body)
@@ -104,15 +143,26 @@ struct MenuBarPopover: View {
                     .padding(.vertical, 24)
             } else {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
+                    // A legacy saved preference of 3 rows must not force scrolling:
+                    // always show at least five rows (or all accounts, if fewer).
+                    // The screen-height cap in CappedScrollList still protects small displays.
                     CappedScrollList(
                         items: model.accounts,
-                        limit: model.settings.popoverAccountRows.rawValue,
+                        limit: max(
+                            model.settings.popoverAccountRows.rawValue,
+                            min(model.accounts.count, PopoverAccountRows.five.rawValue)),
                         maxHeight: accountListMaxHeight
                     ) { items in
                         accountList(items, now: context.date)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+
+            case .claudeCode:
+                toolAccountListSection(.claudeCode)
+            case .antigravity:
+                toolAccountListSection(.antigravity)
             }
 
             if let version = updater.availableVersion {
@@ -160,7 +210,7 @@ struct MenuBarPopover: View {
                 }
             }
             .padding(.horizontal, 6)
-            .padding(.vertical, 5)
+            .padding(.vertical, 14)
         }
     }
 
@@ -173,26 +223,114 @@ struct MenuBarPopover: View {
             Text("Account Switcher")
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
-            Text(model.accounts.count.formatted())
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                if model.routingTarget == nil,
+                   let account = model.accounts.first(where: { $0.id == model.activeAccountID }),
+                   model.canRedeemReset(for: account.id, at: context.date) {
+                    Button(model.text("redeem_reset")) { page = .confirmReset(account) }
+                        .controlSize(.small)
+                        .disabled(model.isMutating || model.isAddingAccount || model.isRoutingBusy || updater.isInstalling)
+                }
+            }
+            .fixedSize()
+            Text(headerAccountCount.formatted())
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(Color.primary.opacity(0.05), in: Capsule())
-                .accessibilityLabel(model.text("accounts") + ": " + model.accounts.count.formatted())
+                .accessibilityLabel(model.text("accounts") + ": " + headerAccountCount.formatted())
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.vertical, 14)
         .background(.regularMaterial)
         .overlay(alignment: .bottom) { Divider() }
     }
 
     private static func accountListMaxHeight(on screen: NSScreen?) -> CGFloat? {
         // Leave space for the footer, update banner, and status messages.
-        screen.map { $0.visibleFrame.height * 0.75 }
+        screen.map { $0.visibleFrame.height * 0.68 }
+    }
+
+    private var headerAccountCount: Int {
+        switch model.selectedClientTool {
+        case .codex: return model.accounts.count
+        case .claudeCode: return model.toolProfiles[.claudeCode]?.count ?? 0
+        case .antigravity: return model.toolProfiles[.antigravity]?.count ?? 0
+        }
+    }
+
+    /// Claude Code / Antigravity account list in the popover, mirroring the
+    /// Codex list: tap a row to switch (active row closes the popover),
+    /// save-current below. Deletion lives in Manage Accounts, like Codex.
+    @ViewBuilder
+    private func toolAccountListSection(_ tool: ExternalTool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let notice = model.toolNotice {
+                Text(notice)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+            }
+            if let live = model.toolLiveIdentities[tool] {
+                Label("\(model.text("tool_current")): \(live)", systemImage: "person.crop.circle.badge.checkmark")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+            }
+            let profiles = model.toolProfiles[tool] ?? []
+            if profiles.isEmpty {
+                Label(model.text("tool_no_saved"), systemImage: "person.crop.circle.badge.plus")
+                    .font(SwitcherDesign.body)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(profiles) { profile in
+                        ToolAccountRowView(
+                            profile: profile,
+                            isActive: model.toolActiveProfileIDs[tool] == profile.id,
+                            switchTitle: model.text("tool_switch"),
+                            deleteTitle: model.text("tool_delete"),
+                            activeTitle: model.text("tool_active"),
+                            showsDelete: false,
+                            onSwitch: {
+                                if model.toolActiveProfileIDs[tool] == profile.id {
+                                    NSApp.keyWindow?.close()
+                                } else {
+                                    pendingToolSwitch = profile
+                                }
+                            },
+                            onDelete: {}
+                        )
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            Button {
+                Task { await model.saveCurrentToolAccount(tool) }
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.down.to.line.compact")
+                    Text(model.text("tool_save_current"))
+                    Spacer()
+                    if model.isToolBusy { ProgressView().controlSize(.small) }
+                }
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 8)
+                .frame(height: 34)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(QuietButtonStyle())
+            .disabled(model.isToolBusy || model.isMutating || updater.isInstalling)
+            .padding(.horizontal, 12)
+        }
+        .padding(.vertical, 14)
     }
 
     private func accountList(_ accounts: [AccountProfile], now: Date) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 16) {
             ForEach(accounts) { account in
                 Button {
                     if account.id == model.displayedActiveAccountID && !account.isManualConfiguration {
@@ -216,7 +354,8 @@ struct MenuBarPopover: View {
                 .disabled((model.isMutating || model.isRoutingBusy) || updater.isInstalling)
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 28)
     }
 }
 
@@ -225,6 +364,7 @@ private enum PopoverPage {
     case manageAccounts
     case settings
     case confirmSwitch(AccountProfile)
+    case confirmReset(AccountProfile)
 
     var animationKey: Int {
         switch self {
@@ -232,37 +372,34 @@ private enum PopoverPage {
         case .manageAccounts: 1
         case .settings: 2
         case .confirmSwitch: 3
+        case .confirmReset: 4
         }
     }
 }
 
-private struct SwitchConfirmationPage: View {
+private struct AccountConfirmationPage: View {
     @ObservedObject var model: AppModel
     let account: AccountProfile
     let onCancel: () -> Void
     let onConfirm: () -> Void
+    var isReset = false
 
     var body: some View {
         VStack(spacing: 0) {
             PopoverHeader(
-                title: model.format("switch_title", account.confirmationTitle),
+                title: model.format(isReset ? "redeem_reset_title" : "switch_title", account.inlineTitle),
                 backTitle: model.text("cancel"),
                 onBack: onCancel
             )
+            .lineLimit(1)
+            .help(account.inlineTitle)
 
             Divider()
 
             VStack(alignment: .leading, spacing: 14) {
-                if let email = account.labeledEmail {
-                    Text(verbatim: email)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
                 Text(
                     model.text(
-                        account.isManualConfiguration || model.hasActiveManualConfiguration
-                            ? "manual_switch_body" : "switch_body")
+                        isReset ? "redeem_reset_body" : switchBodyKey)
                 )
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
@@ -273,13 +410,21 @@ private struct SwitchConfirmationPage: View {
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
 
-                    Button(model.text("switch"), action: onConfirm)
+                    Button(
+                        model.text(isReset ? "redeem_reset_confirm" : "switch"),
+                        role: isReset ? .destructive : nil,
+                        action: onConfirm
+                    )
                         .buttonStyle(.borderedProminent)
                         .frame(maxWidth: .infinity)
                 }
             }
             .padding(14)
         }
+    }
+
+    private var switchBodyKey: String {
+        account.isManualConfiguration || model.hasActiveManualConfiguration ? "manual_switch_body" : "switch_body"
     }
 }
 

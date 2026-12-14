@@ -21,7 +21,7 @@ struct AccountRow: View {
     @ViewState private var isHovering = false
 
     var body: some View {
-        let title = account.preferredTitle
+        let title = account.inlineTitle
         let presentation = SubscriptionPresentation(state: subscriptionState, historical: subscription)
         let subscriptionDetail = presentation.detailText(
             at: now,
@@ -29,14 +29,14 @@ struct AccountRow: View {
             formatDay: subscriptionDate,
             formatTimestamp: subscriptionTime
         )
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 9) {
             Text(account.initials)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(isActive ? SwitcherDesign.canvas : Color.secondary)
-                .frame(width: 34, height: 34)
+                .frame(width: 28, height: 28)
                 .background(
                     isActive ? SwitcherDesign.accent : Color.primary.opacity(0.055),
-                    in: RoundedRectangle(cornerRadius: 9)
+                    in: RoundedRectangle(cornerRadius: 8)
                 )
                 .overlay(alignment: .bottomTrailing) {
                     if isActive {
@@ -44,12 +44,12 @@ struct AccountRow: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(SwitcherDesign.accent)
                             .background(SwitcherDesign.canvas, in: Circle())
-                            .offset(x: 3, y: 3)
+                            .offset(x: 2, y: 2)
                             .accessibilityHidden(true)
                     }
                 }
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(verbatim: title)
                         .font(.system(size: 13, weight: .semibold))
@@ -67,7 +67,7 @@ struct AccountRow: View {
                     }
                     Spacer(minLength: 4)
                     if let usage = usageState.displayedUsage, !showsFiveHourUsage {
-                        Text(resetText(for: usage))
+                        Text(resetText(for: usage.resetsAt))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -76,15 +76,8 @@ struct AccountRow: View {
                         warningIcon(message)
                     }
                 }
-                .frame(height: 22)
-
-                if let email = account.labeledEmail {
-                    Text(verbatim: email)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .help(email)
-                }
+                // Fixed height keeps the active badge from making its row taller.
+                .frame(height: 20)
 
                 if let baseURL = account.apiBaseURL {
                     Text(verbatim: baseURL).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(
@@ -112,9 +105,8 @@ struct AccountRow: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minHeight: 50)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .contentShape(Rectangle())
         .background(
             rowBackground,
@@ -176,22 +168,20 @@ struct AccountRow: View {
     }
 
     private func expandedUsageContent(_ usage: WeeklyUsage) -> some View {
-        VStack(spacing: 5) {
+        Grid(horizontalSpacing: 7, verticalSpacing: 3) {
             if let remaining = usage.fiveHourRemainingPercent,
                 let resetsAt = usage.fiveHourResetsAt
             {
                 limitRow(
                     title: text("five_hour"),
                     remainingPercent: remaining,
-                    resetsAt: resetsAt,
-                    includesDate: false
+                    resetsAt: resetsAt
                 )
             }
             limitRow(
                 title: text("weekly"),
                 remainingPercent: usage.remainingPercent,
-                resetsAt: usage.resetsAt,
-                includesDate: true
+                resetsAt: usage.resetsAt
             )
         }
     }
@@ -199,10 +189,9 @@ struct AccountRow: View {
     private func limitRow(
         title: String,
         remainingPercent: Int,
-        resetsAt: Date,
-        includesDate: Bool
+        resetsAt: Date
     ) -> some View {
-        HStack(spacing: 7) {
+        GridRow {
             Text(title)
                 .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -218,11 +207,12 @@ struct AccountRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 31, alignment: .trailing)
 
-            Text(resetText(for: resetsAt, includesDate: includesDate))
+            Text(resetText(for: resetsAt))
                 .font(.system(size: 9.5).monospacedDigit())
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
+                .gridColumnAlignment(.trailing)
         }
     }
 
@@ -243,10 +233,6 @@ struct AccountRow: View {
 
     private func text(_ key: String) -> String {
         L10n.string(key, language: language)
-    }
-
-    private func resetText(for usage: WeeklyUsage) -> String {
-        resetText(for: usage.resetsAt, includesDate: true)
     }
 
     private func resetCreditsText(for usage: WeeklyUsage) -> String {
@@ -281,11 +267,8 @@ struct AccountRow: View {
         date.formatted(.dateTime.year().month().day().hour().minute().locale(dateLocale))
     }
 
-    private func resetText(for resetsAt: Date, includesDate: Bool) -> String {
-        let date =
-            includesDate
-            ? resetsAt.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(dateLocale))
-            : resetsAt.formatted(.dateTime.hour().minute().locale(dateLocale))
+    private func resetText(for resetsAt: Date) -> String {
+        let date = resetsAt.formatted(.dateTime.month(.abbreviated).day().hour().minute().locale(dateLocale))
         return "\(text("resets")) \(date)"
     }
 }

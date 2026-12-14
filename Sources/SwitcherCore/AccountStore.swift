@@ -365,7 +365,8 @@ public actor AccountStore: AccountStoring {
         }
     }
 
-    public func addManualConfiguration(name: String, domain: String, key: String, modelID: String? = nil, upstreamAPIFormat: UpstreamAPIFormat? = nil, connectionMode: ManualConnectionMode? = nil, compatibleOpenAISessions: Bool? = nil) throws {
+    @discardableResult
+    public func addManualConfiguration(name: String, domain: String, key: String, modelID: String? = nil, upstreamAPIFormat: UpstreamAPIFormat? = nil, connectionMode: ManualConnectionMode? = nil, compatibleOpenAISessions: Bool? = nil) throws -> UUID {
         let input = try ManualAPIConfiguration(name: name, domain: domain, key: key, modelID: modelID)
         if connectionMode == .direct && upstreamAPIFormat == .chatCompletions {
             throw ManualConfigurationError.requiresRouting
@@ -387,6 +388,7 @@ public actor AccountStore: AccountStoring {
             }
             throw original
         }
+        return id
     }
 
     public func reapplyManualConfiguration(id: UUID) throws {
@@ -412,6 +414,18 @@ public actor AccountStore: AccountStoring {
             else { try fileManager.removeItem(at: url) }
             throw failure
         }
+    }
+
+    public func manualModelCatalogIDs(id: UUID) throws -> [String]? {
+        let profile = try profile(id: id)
+        guard profile.isManualConfiguration else { return nil }
+        guard let data = try optionalRoutingFile(profileHome(id: id).appending(path: "models.json")) else {
+            return nil
+        }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = object["models"] as? [[String: Any]] else { return nil }
+        let models = entries.compactMap { $0["slug"] as? String }
+        return models.isEmpty ? nil : models
     }
 
     public func saveManualModelCatalog(id: UUID, models: [String]) throws {
@@ -1236,6 +1250,7 @@ public actor AccountStore: AccountStoring {
         )
         guard descriptor >= 0 else { throw currentPOSIXError() }
 
+        var isClosed = false
         do {
             try bytes.withUnsafeBytes { rawBuffer in
                 guard let baseAddress = rawBuffer.baseAddress else { return }
@@ -1251,9 +1266,13 @@ public actor AccountStore: AccountStoring {
                 }
             }
             guard Darwin.fsync(descriptor) == 0 else { throw currentPOSIXError() }
-            guard Darwin.close(descriptor) == 0 else { throw currentPOSIXError() }
+            let closeResult = Darwin.close(descriptor)
+            isClosed = true
+            guard closeResult == 0 else { throw currentPOSIXError() }
         } catch {
-            _ = Darwin.close(descriptor)
+            // A failed close may already have released the descriptor; closing
+            // again could close an unrelated reused descriptor.
+            if !isClosed { _ = Darwin.close(descriptor) }
             try? fileManager.removeItem(at: temporary)
             throw error
         }

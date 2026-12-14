@@ -41,6 +41,19 @@ enum LaunchAtLoginState: Equatable {
 final class AppModel: AccountController, @MainActor ObservableObject {
     @Published private(set) var launchAtLoginState: LaunchAtLoginState = .disabled
     @Published private(set) var recoveryNotice: String?
+    @Published var toolProfiles: [ExternalTool: [ToolAccountProfile]] = [:]
+    @Published var toolActiveProfileIDs: [ExternalTool: UUID] = [:]
+    @Published var toolLiveIdentities: [ExternalTool: String] = [:]
+    @Published var toolNotice: String?
+    @Published var isToolBusy = false
+    var toolAccountService: ToolAccountService?
+    /// The client tool whose accounts/settings are currently shown
+    /// everywhere (menu-bar popover, Manage Accounts, Settings). Persisted
+    /// so the app reopens on the tool the user last worked with.
+    @Published var selectedClientTool: SwitcherClientTool = .codex {
+        didSet { UserDefaults.standard.set(selectedClientTool.rawValue, forKey: "selectedClientTool") }
+    }
+    @Published var toolClientSettings: ToolClientSettings = .default
     private var routing: LocalRoutingCoordinator?
     private var selectionDesktop: (any DesktopControlling)?
     private let selectionModelClient: any ModelListFetching
@@ -52,17 +65,31 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     var hasActiveManualConfiguration: Bool {
         routingTarget != nil || accounts.contains { $0.id == activeAccountID && $0.isManualConfiguration }
     }
+    /// Whether at least one saved (non-manual) Codex login account exists,
+    /// i.e. there is a Codex login to switch back to on quit.
+    var hasSavedCodexLogin: Bool {
+        accounts.contains { !$0.isManualConfiguration }
+    }
     var routingTarget: AccountProfile? { routing?.target }
     var isRoutingBusy: Bool { isSelectingConfiguration || isEditingManualConfiguration || (routing?.isBusy ?? false) }
     var displayedRemainingPercent: Int? { routingTarget == nil ? activeRemainingPercent : nil }
     var displayedActiveAccountID: UUID? { routingTarget?.id ?? activeAccountID }
     var onSettledChange: (@MainActor () -> Void)?
 
+    func redeemDisplayedAccountReset(id: UUID) async {
+        guard !isRoutingBusy, !hasActiveManualConfiguration else { return }
+        await redeemResetForCurrentAccount(id: id)
+    }
+
     init(store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
                   subscriptionClient: (any SubscriptionClient)? = nil, desktop: (any DesktopControlling)? = nil, manualConfigurationClient: any ModelListFetching = ModelListClient()) {
         selectionModelClient = manualConfigurationClient
         selectionDesktop = desktop
         super.init(store: store, codex: codex, switchService: switchService, subscriptionClient: subscriptionClient, manualConfigurationClient: manualConfigurationClient)
+        if let raw = UserDefaults.standard.string(forKey: "selectedClientTool"),
+           let tool = SwitcherClientTool(rawValue: raw) {
+            selectedClientTool = tool
+        }
         onWillChange = { [weak self] in self?.objectWillChange.send() }
         onChange = { [weak self] in self?.onSettledChange?() }
         refreshLaunchAtLoginStatus()
@@ -82,6 +109,10 @@ final class AppModel: AccountController, @MainActor ObservableObject {
             codex: codex,
             switchService: SwitchService(desktop: DesktopController(), store: store, codex: CredentialIdentity(), restartDesktop: false),
             subscriptionClient: LiveSubscriptionClient(), desktop: DesktopController()
+        )
+        model.toolAccountService = ToolAccountService(
+            baseURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appending(path: "Codex Account Switcher", directoryHint: .isDirectory)
         )
         let routing = LocalRoutingCoordinator(store: store, beforeUpdatingProfile: { home in
             try await codex.stopUsageSession(profileHome: home)
@@ -167,7 +198,13 @@ final class AppModel: AccountController, @MainActor ObservableObject {
                 try await routing.validateTarget(to: id)
             } else if account.isManualConfiguration {
                 let details = try await manualConfigurationDetails(id: id)
-                _ = try await selectionModelClient.fetchModels(domain: details.profile.apiBaseURL ?? "", key: details.key)
+                let domain = details.profile.apiBaseURL ?? ""
+                if await selectionModelClient.responsesSupport(domain: domain, key: details.key) == .unsupported {
+                    throw ManualConfigurationError.responsesUnsupported
+                }
+                _ = try await selectionModelClient.fetchModels(
+                    domain: domain, key: details.key,
+                    fallbackModelID: details.profile.modelID)
                 let latest = try await manualConfigurationDetails(id: id)
                 guard details.profile == latest.profile, details.key == latest.key else {
                     throw ManualConfigurationError.staleConfiguration

@@ -46,7 +46,8 @@ final class LocalRoutingCoordinator {
         do {
             let savedUpstream = try await upstream(state.targetID)
             let catalog = try await manualConfigurationClient.fetchDetailedModelCatalog(
-                domain: savedUpstream.baseURL.absoluteString, key: savedUpstream.key)
+                domain: savedUpstream.baseURL.absoluteString, key: savedUpstream.key,
+                fallbackModelID: savedUpstream.model)
             let models = catalog.map(\.id)
             try Task.checkCancellation()
             guard try await self.upstream(state.targetID) == savedUpstream else {
@@ -83,7 +84,8 @@ final class LocalRoutingCoordinator {
     private func validatedTarget(_ id: UUID) async throws -> (RoutingTarget, [String], [RoutedModel]) {
         let savedUpstream = try await upstream(id)
         let catalog = try await manualConfigurationClient.fetchDetailedModelCatalog(
-            domain: savedUpstream.baseURL.absoluteString, key: savedUpstream.key)
+            domain: savedUpstream.baseURL.absoluteString, key: savedUpstream.key,
+            fallbackModelID: savedUpstream.model)
         let models = catalog.map(\.id)
         try Task.checkCancellation()
         _ = try RoutedModelCatalog.data(models: catalog)

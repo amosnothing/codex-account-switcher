@@ -33,7 +33,7 @@ final class SwitcherAppDelegate: NSObject, NSApplicationDelegate, UNUserNotifica
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !model.isMutating, !model.isRoutingBusy else { return .terminateCancel }
         var choice = ManualQuitChoice.quit
-        if model.hasActiveManualConfiguration {
+        if model.hasActiveManualConfiguration && model.hasSavedCodexLogin {
             let alert = NSAlert()
             alert.messageText = model.text("manual_quit_title")
             alert.informativeText = model.text(model.routingTarget == nil ? "manual_quit_direct_body" : "manual_quit_routing_body")

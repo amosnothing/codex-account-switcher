@@ -3,6 +3,10 @@ import Foundation
 import Testing
 @testable import CodexAccountSwitcher
 
+// These tests launch real subprocesses with short wall-clock request timeouts;
+// running them in parallel makes process startup exceed those timeouts on
+// loaded machines, so they execute serially (each test is unchanged).
+@Suite(.serialized)
 struct CodexClientTests {
     @Test func quotaReadsReuseTheProcessAndStillFetchFreshValues() async throws {
         let fixture = try ScriptFixture(body: #"""

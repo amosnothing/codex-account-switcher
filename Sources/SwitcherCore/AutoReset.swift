@@ -14,6 +14,18 @@ public struct BankedResetCredit: Codable, Equatable, Sendable {
     }
 }
 
+extension WeeklyUsage {
+    func redeemableCreditWhenExhausted(at now: Date) -> BankedResetCredit? {
+        let exhausted = (remainingPercent == 0 && resetsAt > now)
+            || (fiveHourRemainingPercent == 0 && fiveHourResetsAt.map { $0 > now } == true)
+        guard exhausted, resetCreditsRemaining != 0 else { return nil }
+        return resetCredits?.filter { credit in
+            credit.status == "available" && credit.resetType == "codexRateLimits"
+                && (credit.expiresAt ?? .distantFuture) > now
+        }.min { ($0.expiresAt ?? .distantFuture, $0.id) < ($1.expiresAt ?? .distantFuture, $1.id) }
+    }
+}
+
 struct ResetExpiryEvent: Codable, Sendable {
     var mode = "live"
     var resetAttempted = false

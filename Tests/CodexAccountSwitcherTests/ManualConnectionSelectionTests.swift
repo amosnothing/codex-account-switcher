@@ -214,6 +214,41 @@ struct ManualConnectionSelectionTests {
         await model.waitForWeeklyUsageRefresh()
     }
 
+    @Test func directSwitchIsBlockedWhenUpstreamHasNoResponsesEndpoint() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "direct-capability-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "active")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let auth = home.appending(path: "auth.json")
+        let config = home.appending(path: "config.toml")
+        let official = Data(#"{"tokens":{"account_id":"official"}}"#.utf8)
+        let originalConfig = Data("model = \"official-model\"\n".utf8)
+        try official.write(to: auth)
+        try originalConfig.write(to: config)
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        _ = try await store.syncActiveCredential()
+        try await store.addManualConfiguration(name: "Chat Only", domain: "unsupported.example.test",
+            key: "key", upstreamAPIFormat: .responses, connectionMode: .direct)
+        let profile = try #require(try await store.loadRegistry().accounts.last)
+        let desktop = SelectionDesktop()
+        let models = SelectionModels(support: .unsupported)
+        let router = LocalRoutingCoordinator(store: store, manualConfigurationClient: models)
+        let model = AppModel(
+            store: store, codex: SelectionClient(),
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity(), restartDesktop: false),
+            routing: router, desktop: desktop, manualConfigurationClient: models)
+        await model.start()
+        await model.switchAccount(to: profile.id)
+        #expect(model.visibleError?.underlyingDescription?.contains("responsesUnsupported") == true)
+        #expect(await desktop.calls.isEmpty)
+        #expect(try Data(contentsOf: auth) == official)
+        #expect(try Data(contentsOf: config) == originalConfig)
+        #expect(model.activeAccountID != profile.id)
+        #expect(try await store.routingConfigurationState() == nil)
+        model.stopBackgroundUsageRefresh()
+        await model.waitForWeeklyUsageRefresh()
+    }
+
     @Test(arguments: [ManualConnectionMode.routing, .direct], [ManualQuitChoice.cancel, .quit, .restoreAndRestart])
     func quitChoicesPreserveOrRestoreAsRequested(mode: ManualConnectionMode, choice: ManualQuitChoice) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "quit-choice-\(UUID())")
@@ -337,7 +372,7 @@ struct ManualConnectionSelectionTests {
     @Test func defaultsAndUnsupportedDirectFormat() async throws {
         let draft = ManualConfigurationDraft()
         #expect(draft.connectionMode == .routing)
-        #expect(draft.compatibleOpenAISessions)
+        #expect(!draft.compatibleOpenAISessions)
         let root = FileManager.default.temporaryDirectory.appending(path: "direct-validation-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "active"))
@@ -353,6 +388,32 @@ struct ManualConnectionSelectionTests {
         #expect(legacy.reusesOpenAISessions)
         draft.load(try await store.manualConfigurationDetails(id: legacy.id))
         #expect(draft.connectionMode == .routing && draft.compatibleOpenAISessions)
+    }
+
+    @Test func quitPromptOnlyOfferedWhenASavedCodexLoginExists() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "quit-prompt-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appending(path: "active")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: home)
+        let desktop = SelectionDesktop()
+        let models = SelectionModels()
+        let model = AppModel(
+            store: store, codex: SelectionClient(),
+            switchService: SwitchService(desktop: desktop, store: store, codex: CredentialIdentity(), restartDesktop: false),
+            routing: LocalRoutingCoordinator(store: store, manualConfigurationClient: models),
+            desktop: desktop, manualConfigurationClient: models)
+        await model.start()
+
+        // No accounts at all yet.
+        #expect(!model.hasSavedCodexLogin)
+
+        // A manual configuration alone is not a Codex login.
+        _ = try await model.addManualConfiguration(name: "Manual", domain: "example.test", key: "key")
+        #expect(!model.hasSavedCodexLogin)
+
+        model.stopBackgroundUsageRefresh()
+        await model.waitForWeeklyUsageRefresh()
     }
 }
 
@@ -400,7 +461,11 @@ private actor SelectionUsageClient: AccountClient {
     }
 }
 
-private struct SelectionModels: ModelListFetching {
+private struct SelectionModels: ModelListFetching, ResponsesCapabilityChecking {
+    var support: ResponsesEndpointSupport = .supported
+
+    func responsesSupport(domain: String, key: String) async -> ResponsesEndpointSupport { support }
+
     func fetchModels(domain: String, key: String) async throws -> [String] {
         if domain.contains("reject.example.test") { throw ModelListError.authentication }
         return ["model-z", "model-a"]

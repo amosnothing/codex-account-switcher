@@ -291,6 +291,69 @@ struct AccountControllerTests {
         #expect(fixture.model.activeRemainingPercent == 72)
     }
 
+    @Test func manualResetUsesOneCreditAndRefreshesCurrentAccountUsage() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.client.setFiveHourRemaining(0)
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(3600))
+        await fixture.model.start()
+        fixture.model.refreshWeeklyUsage()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        let id = try #require(fixture.model.activeAccountID)
+        #expect(fixture.model.canRedeemReset(for: id))
+
+        await fixture.model.redeemResetForCurrentAccount(id: id)
+        await fixture.model.redeemResetForCurrentAccount(id: id)
+
+        #expect(await fixture.client.consumeCalls == 1)
+        #expect(!fixture.model.canRedeemReset(for: id))
+        #expect(fixture.model.usageStates[id]?.displayedUsage?.remainingPercent == 100)
+        #expect(try await fixture.store.loadUsageCache().entries.first?.usage.resetCreditsRemaining == 0)
+    }
+
+    @Test func manualResetRechecksUsageAndCurrentLoginBeforeSpending() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.client.setFiveHourRemaining(0)
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(3600))
+        await fixture.model.start()
+        fixture.model.refreshWeeklyUsage()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        let id = try #require(fixture.model.activeAccountID)
+
+        await fixture.client.setFiveHourRemaining(50)
+        await fixture.model.redeemResetForCurrentAccount(id: id)
+        #expect(!fixture.model.canRedeemReset(for: id))
+        #expect(await fixture.client.consumeCalls == 0)
+
+        try TestAuthFixture.authJSON(accountID: "other-account", email: "other@example.test", accessToken: "other")
+            .write(to: fixture.active.appendingPathComponent("auth.json"))
+        await fixture.client.setFiveHourRemaining(0)
+        await fixture.model.redeemResetForCurrentAccount(id: id)
+        #expect(fixture.model.activeAccountID != id)
+        #expect(await fixture.client.consumeCalls == 0)
+    }
+
+    @Test func manualResetRetryReusesTheIdempotencyKeyAfterAnUncertainResult() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        await fixture.client.setFiveHourRemaining(0)
+        await fixture.client.setResetExpiry(Date().addingTimeInterval(3600))
+        await fixture.client.failReset()
+        await fixture.model.start()
+        let id = try #require(fixture.model.activeAccountID)
+
+        await fixture.model.redeemResetForCurrentAccount(id: id)
+        await fixture.model.redeemResetForCurrentAccount(id: id)
+
+        let keys = await fixture.client.consumeKeys
+        #expect(keys.count == 2)
+        #expect(Set(keys).count == 1)
+    }
+
     @Test func autoResetConsumesBeforeOrdinaryPollAndStopsWhenDisabled() async throws {
         let fixture = try ControllerFixture()
         defer { fixture.model.stopBackgroundUsageRefresh(); fixture.clean() }
@@ -552,10 +615,12 @@ private actor FixtureClient: AccountClient {
     private var resetFails = false
     private var confirmsConsumption = true
     private(set) var consumeCalls = 0
+    private(set) var consumeKeys: [String] = []
     func failReset() { resetFails = true }
     func doNotConfirmConsumption() { confirmsConsumption = false }
     func consumeResetCredit(profileHome: URL, creditID: String, idempotencyKey: String) async throws -> ResetCreditOutcome {
         consumeCalls += 1
+        consumeKeys.append(idempotencyKey)
         #expect(creditID == "fixture-credit")
         #expect(UUID(uuidString: idempotencyKey) != nil)
         if resetFails { throw CodexClientError.remoteError(code: 503, message: "fixture reset unavailable") }
@@ -575,7 +640,8 @@ private actor FixtureClient: AccountClient {
         return WeeklyUsage(
             remainingPercent: resetConsumed ? 100 : 72,
             resetsAt: Date(timeIntervalSince1970: 2_000_000_000),
-            fiveHourRemainingPercent: fiveHourRemaining,
+            fiveHourRemainingPercent: resetConsumed ? 100 : fiveHourRemaining,
+            fiveHourResetsAt: Date(timeIntervalSince1970: 2_000_000_000),
             resetCreditsRemaining: resetExpiry == nil ? nil : (resetConsumed ? 0 : 1),
             resetCredits: resetConsumed ? [] : resetExpiry.map { [BankedResetCredit(id: "fixture-credit", status: "available", resetType: "codexRateLimits", expiresAt: $0)] }
         )

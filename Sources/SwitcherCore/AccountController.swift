@@ -243,6 +243,83 @@ open class AccountController {
         await usageTeardownTask?.value
     }
 
+    public func canRedeemReset(for id: UUID, at now: Date = Date()) -> Bool {
+        isCurrentOfficialAccount(id)
+            && usageStates[id]?.displayedUsage?.redeemableCreditWhenExhausted(at: now) != nil
+    }
+
+    private func isCurrentOfficialAccount(_ id: UUID) -> Bool {
+        activeIdentityConfirmed && activeAccountID == id
+            && accounts.contains { $0.id == id && !$0.isManualConfiguration }
+    }
+
+    public func redeemResetForCurrentAccount(id: UUID) async {
+        guard !isMutating, !isAddingAccount, isCurrentOfficialAccount(id) else { return }
+        isMutating = true
+        defer {
+            isMutating = false
+            completeRefreshCycle()
+        }
+        visibleError = nil
+        do {
+            // Let any in-flight pre-expiry redemption finish before reading the current balance.
+            await waitForWeeklyUsageRefresh()
+            try await confirmResetAccount(id)
+            let home = await store.profileHome(id: id)
+            let usage = try await codex.readWeeklyUsage(profileHome: home)
+            usageStates[id] = .loaded(usage)
+            guard let credit = usage.redeemableCreditWhenExhausted(at: Date()) else {
+                throw AutoResetError(message: text("redeem_reset_unavailable"))
+            }
+
+            let history = try await store.loadResetExpiryLog()
+            let previous = history.last {
+                $0.profileID == id && $0.creditID == credit.id
+                    && ($0.event == "reset_attempt" || $0.event == "reset_result")
+            }
+            let key = previous.flatMap { event in
+                event.outcome == .nothingToReset || event.outcome == .noCredit ? nil : event.idempotencyKey
+            } ?? UUID().uuidString
+            try await confirmResetAccount(id)
+            try Task.checkCancellation()
+
+            var event = ResetExpiryEvent(resetAttempted: true, timestamp: Date(), event: "reset_attempt",
+                profileID: id, creditID: credit.id, expiresAt: credit.expiresAt, idempotencyKey: key)
+            try await store.appendResetExpiryLog([event])
+            autoReset?.recordAttempt(event)
+
+            event = ResetExpiryEvent(resetAttempted: true, timestamp: Date(), event: "reset_result",
+                profileID: id, creditID: credit.id, expiresAt: credit.expiresAt, idempotencyKey: key)
+            let outcome = try await codex.consumeResetCredit(profileHome: home, creditID: credit.id, idempotencyKey: key)
+            event.outcome = outcome
+            try await store.appendResetExpiryLog([event])
+            autoReset?.recordAttempt(event)
+            switch outcome {
+            case .reset, .alreadyRedeemed:
+                // Keep the old reading out of the UI if the post-redemption read fails.
+                usageStates[id] = .idle
+            case .nothingToReset, .noCredit:
+                break
+            }
+            let updated = try await codex.readWeeklyUsage(profileHome: home)
+            usageStates[id] = .loaded(updated)
+            autoReset?.updateUsage(updated, profileID: id)
+            try await store.cacheWeeklyUsage(updated, profileID: id)
+            if outcome == .nothingToReset || outcome == .noCredit {
+                throw AutoResetError(message: text("redeem_reset_unavailable"))
+            }
+        } catch {
+            reportError(error)
+        }
+    }
+
+    private func confirmResetAccount(_ id: UUID) async throws {
+        try await syncActiveIdentity()
+        guard isCurrentOfficialAccount(id) else {
+            throw AutoResetError(message: text("redeem_reset_account_changed"))
+        }
+    }
+
     private func refreshSubscriptionSnapshots() async {
         var snapshots: [UUID: SubscriptionSnapshot] = [:]
         for account in accounts where !account.isManualConfiguration {
@@ -450,7 +527,9 @@ open class AccountController {
             if target.isManualConfiguration {
                 let models = try await validateManualConfiguration(id: id)
                 if target.resolvedConnectionMode == .direct {
-                    try await store.saveManualModelCatalog(id: id, models: models)
+                    let selected = try await store.manualModelCatalogIDs(id: id)
+                    let preferred = selected.map { ids in models.filter { ids.contains($0) } } ?? []
+                    try await store.saveManualModelCatalog(id: id, models: preferred.isEmpty ? models : preferred)
                 }
             }
             try await cancelUsageRefresh()
@@ -507,20 +586,34 @@ open class AccountController {
         }
     }
 
-    public func addManualConfiguration(name: String, domain: String, key: String, modelID: String? = nil, upstreamAPIFormat: UpstreamAPIFormat? = nil, connectionMode: ManualConnectionMode? = nil, compatibleOpenAISessions: Bool? = nil) async throws {
+    @discardableResult
+    public func addManualConfiguration(name: String, domain: String, key: String, modelID: String? = nil, upstreamAPIFormat: UpstreamAPIFormat? = nil, connectionMode: ManualConnectionMode? = nil, compatibleOpenAISessions: Bool? = nil) async throws -> UUID {
         guard !isMutating, !isAddingAccount else { throw AccountStoreError.accountOperationInProgress }
         isMutating = true
         defer { isMutating = false }
         let input = try ManualAPIConfiguration(
             name: name, domain: domain, key: key, modelID: modelID)
-        _ = try await manualConfigurationClient.fetchModels(domain: input.baseURL, key: input.key)
+        // A manually entered model means the domain may expose no model list;
+        // fetching is then advisory only (the form already surfaced failures).
+        // Without one, saving still verifies the endpoint with the key.
+        if input.modelID == nil {
+            _ = try await manualConfigurationClient.fetchModels(domain: input.baseURL, key: input.key)
+        }
         try Task.checkCancellation()
-        try await store.addManualConfiguration(name: name, domain: domain, key: key, modelID: modelID, upstreamAPIFormat: upstreamAPIFormat, connectionMode: connectionMode, compatibleOpenAISessions: compatibleOpenAISessions)
+        let id = try await store.addManualConfiguration(name: name, domain: domain, key: key, modelID: modelID, upstreamAPIFormat: upstreamAPIFormat, connectionMode: connectionMode, compatibleOpenAISessions: compatibleOpenAISessions)
         let registry = try await store.loadRegistry()
         withBatchedUpdates {
             apply(registry)
             visibleError = nil
         }
+        return id
+    }
+
+    public func saveManualModelSelection(id: UUID, models: [String]) async throws {
+        guard !isMutating, !isAddingAccount else { throw AccountStoreError.accountOperationInProgress }
+        isMutating = true
+        defer { isMutating = false }
+        try await store.saveManualModelCatalog(id: id, models: models)
     }
 
     private func validateManualConfiguration(id: UUID) async throws -> [String] {
@@ -528,7 +621,8 @@ open class AccountController {
         guard let domain = details.profile.apiBaseURL else {
             throw ManualConfigurationError.invalidInput
         }
-        let models = try await manualConfigurationClient.fetchModels(domain: domain, key: details.key)
+        let models = try await manualConfigurationClient.fetchModels(
+            domain: domain, key: details.key, fallbackModelID: details.profile.modelID)
         try Task.checkCancellation()
         let latest = try await store.manualConfigurationDetails(id: id)
         guard latest.profile == details.profile, latest.key == details.key else {
@@ -919,6 +1013,7 @@ open class AccountController {
             titleKey: "operation_failed",
             messageKey: nil,
             message: (error as? ModelListError)?.message(language: settings.language)
+                ?? (error as? ManualConfigurationError)?.message(language: settings.language)
                 ?? error.localizedDescription,
             underlyingDescription: String(describing: error)
         )

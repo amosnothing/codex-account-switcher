@@ -5,6 +5,7 @@ public enum ManualConfigurationError: LocalizedError, Equatable {
     case staleConfiguration
     case activeDirectFormat
     case requiresRouting
+    case responsesUnsupported
     case invalidModel
     case unsupportedConfig
     case configChanged
@@ -13,6 +14,7 @@ public enum ManualConfigurationError: LocalizedError, Equatable {
         switch self {
         case .staleConfiguration: return L10n.string("manual_editor_stale", language: language)
         case .activeDirectFormat: return L10n.string("manual_editor_direct_chat", language: language)
+        case .responsesUnsupported: return L10n.string("direct_responses_unavailable", language: language)
         default: return localizedDescription
         }
     }
@@ -29,6 +31,8 @@ public enum ManualConfigurationError: LocalizedError, Equatable {
                 "This configuration is still the direct account. Switch to another direct account before changing it to Chat Completions, which requires routing."
         case .requiresRouting:
             return "Chat Completions requires automatic routing. Direct connections support Responses only."
+        case .responsesUnsupported:
+            return "This domain has no Responses API endpoint. Direct connections require /v1/responses; select Automatic routing instead."
         case .invalidModel:
             return "Enter a nonempty model ID without control characters (up to 512 characters)."
         case .unsupportedConfig:
@@ -64,7 +68,7 @@ public struct ManualAPIConfiguration: Sendable {
         else {
             throw ManualConfigurationError.invalidInput
         }
-        if url.path.isEmpty || url.path == "/" { url.path = "/v1" }
+        url.path = Self.normalizedPath(host: url.host ?? "", path: url.path)
         guard let normalized = url.url?.absoluteString else { throw ManualConfigurationError.invalidInput }
         let modelID = modelID?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let modelID, !Self.validModelID(modelID) { throw ManualConfigurationError.invalidModel }
@@ -74,7 +78,27 @@ public struct ManualAPIConfiguration: Sendable {
         self.key = key
     }
 
-    static func validModelID(_ value: String) -> Bool {
+    /// Some providers expose OpenAI-compatible APIs below a vendor prefix. Codex
+    /// appends `/responses` to `base_url`, so the saved base must already include
+    /// that prefix (OpenRouter uses `/api/v1`, not `/v1`).
+    static func normalizedPath(host: String, path: String) -> String {
+        let host = host.lowercased()
+        let isOpenRouter = host == "openrouter.ai" || host == "www.openrouter.ai"
+        if isOpenRouter {
+            let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if trimmed.isEmpty || trimmed == "v1" || trimmed == "api" || trimmed == "api/v1"
+                || trimmed.hasSuffix("/responses") {
+                return "/api/v1"
+            }
+        }
+        return path.isEmpty || path == "/" ? "/v1" : path
+    }
+
+    static func normalizedBaseURL(_ value: String) throws -> String {
+        try Self(name: "Normalize", domain: value, key: "key").baseURL
+    }
+
+    public static func validModelID(_ value: String) -> Bool {
         !value.isEmpty && value.count <= 512 && value == value.trimmingCharacters(in: .whitespacesAndNewlines)
             && !value.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
     }
@@ -103,7 +127,8 @@ public struct ManualAPIConfiguration: Sendable {
                        clearsModel: Bool = false, modelCatalogPath: String? = nil,
                        usesOpenAIProvider: Bool = false, defaultModel: String? = nil) throws -> Data {
         guard profile.upstreamAPIFormat != .chatCompletions else { throw ManualConfigurationError.requiresRouting }
-        guard let baseURL = profile.apiBaseURL else { throw ManualConfigurationError.invalidInput }
+        guard let rawBaseURL = profile.apiBaseURL else { throw ManualConfigurationError.invalidInput }
+        let baseURL = try Self.normalizedBaseURL(rawBaseURL)
         guard let text = String(data: original ?? Data(), encoding: .utf8) else {
             throw ManualConfigurationError.unsupportedConfig
         }
