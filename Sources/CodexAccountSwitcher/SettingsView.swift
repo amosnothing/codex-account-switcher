@@ -7,6 +7,13 @@ struct SettingsView: View {
     let onBack: () -> Void
     @ViewState private var claudeDirDraft = ""
     @ViewState private var geminiDirDraft = ""
+    @ViewState private var claudeManualBaseURL = ""
+    @ViewState private var claudeManualToken = ""
+    @ViewState private var claudeManualModel = ""
+    @ViewState private var claudeFetchedModels: [String] = []
+    @ViewState private var claudeFetchError: String?
+    @ViewState private var isFetchingClaudeModels = false
+    @ViewState private var didLoadClaudeManual = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,21 +38,32 @@ struct SettingsView: View {
         .onAppear { model.refreshLaunchAtLoginStatus(); model.loadToolAccounts() }
     }
 
+    /// One settings layout for every client: the selected tool's own card
+    /// first (Codex has none — its manual configurations live in Manage
+    /// Accounts), then the app-global sections, identical for all tools.
     @ViewBuilder
     private var toolSettingsContent: some View {
-        switch model.selectedClientTool {
-        case .codex:
-            codexSettings
-        case .claudeCode:
-            claudeToolSettings
-        case .antigravity:
-            antigravityToolSettings
+        ScrollView {
+            VStack(spacing: 0) {
+                switch model.selectedClientTool {
+                case .codex:
+                    EmptyView()
+                case .claudeCode:
+                    claudeToolSettings
+                case .antigravity:
+                    antigravityToolSettings
+                }
+                generalSettings
+                automationSettings
+                updatesSettings
+            }
+            .padding(.bottom, 12)
         }
+        .frame(height: 550)
     }
 
     private var claudeToolSettings: some View {
-        ScrollView {
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
                 sectionLabel("settings_claude_code")
                 VStack(spacing: 0) {
                     settingRow("tool_mirror_credentials_file") {
@@ -81,18 +99,70 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+                    rowDivider
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(model.text("tool_claude_manual_hint"))
+                            .foregroundStyle(.secondary)
+                        FormField(title: model.text("api_base_url")) {
+                            TextField(model.text("api_base_url"), text: $claudeManualBaseURL)
+                                .accessibilityLabel(model.text("api_base_url"))
+                        }
+                        FormField(title: model.text("api_key")) {
+                            SecureField(model.text("api_key"), text: $claudeManualToken)
+                                .accessibilityLabel(model.text("api_key"))
+                        }
+                        HStack(spacing: 8) {
+                            Button {
+                                Task { await fetchClaudeModels() }
+                            } label: {
+                                Label(
+                                    isFetchingClaudeModels ? model.text("fetching_models") : model.text("fetch_models"),
+                                    systemImage: "arrow.down.circle")
+                            }
+                            .disabled(
+                                claudeManualBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    || claudeManualToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    || isFetchingClaudeModels)
+                            Spacer(minLength: 0)
+                            Button(model.text("tool_claude_manual_clear")) { clearClaudeManual() }
+                                .buttonStyle(.borderless)
+                        }
+                        if !claudeFetchedModels.isEmpty {
+                            Picker(model.text("available_models"), selection: $claudeManualModel) {
+                                Text(model.text("manual_model_id_placeholder")).tag("")
+                                ForEach(claudeFetchedModels, id: \.self) { id in
+                                    Text(verbatim: id).tag(id)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
+                        if let claudeFetchError {
+                            Text(claudeFetchError).foregroundStyle(.red)
+                        }
+                        FormField(title: model.text("manual_model_id")) {
+                            TextField(model.text("manual_model_id_placeholder"), text: $claudeManualModel)
+                                .accessibilityLabel(model.text("manual_model_id"))
+                        }
+                        if !claudeManualModel.isEmpty && !ManualAPIConfiguration.validModelID(claudeManualModel) {
+                            Text(model.text("invalid_model_id")).foregroundStyle(.red)
+                        }
+                        Button(model.text("tool_claude_manual_save")) { saveClaudeManual() }
+                            .buttonStyle(.bordered)
+                            .disabled(
+                                !claudeManualModel.isEmpty
+                                    && !ManualAPIConfiguration.validModelID(claudeManualModel))
+                    }
+                    .modifier(SettingsDetail())
+                    .onAppear { loadClaudeManualDrafts() }
                 }
                 .modifier(SurfaceCard())
                 .padding(.horizontal, 12)
-            }
-            .padding(.bottom, 12)
         }
-        .frame(height: 550)
     }
 
     private var antigravityToolSettings: some View {
-        ScrollView {
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
                 sectionLabel("settings_antigravity")
                 VStack(spacing: 0) {
                     settingRow("tool_reopen_antigravity") {
@@ -128,20 +198,22 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+                    rowDivider
+                    Text(model.text("tool_manual_model_unavailable"))
+                        .foregroundStyle(.secondary)
+                        .modifier(SettingsDetail())
                 }
                 .modifier(SurfaceCard())
                 .padding(.horizontal, 12)
-            }
-            .padding(.bottom, 12)
         }
-        .frame(height: 550)
     }
 
-    private var codexSettings: some View {
-
-            ScrollView {
-                VStack(spacing: 0) {
-                    sectionLabel("settings_general")
+    /// App-global sections below are shared by every client tool; only the
+    /// tool-specific card above them differs.
+    private var generalSettings: some View {
+        VStack(spacing: 0) {
+        VStack(spacing: 0) {
+            sectionLabel("settings_general")
                     VStack(spacing: 0) {
                         settingRow("launch_at_login") {
                             settingSwitch(
@@ -247,6 +319,12 @@ struct SettingsView: View {
                     .modifier(SurfaceCard())
                     .padding(.horizontal, 12)
 
+        }
+        }
+    }
+
+    private var automationSettings: some View {
+        VStack(spacing: 0) {
                     sectionLabel("settings_automation")
                     VStack(spacing: 0) {
                         settingRow("auto_reset") {
@@ -288,6 +366,11 @@ struct SettingsView: View {
                     .modifier(SurfaceCard())
                     .padding(.horizontal, 12)
 
+        }
+    }
+
+    private var updatesSettings: some View {
+        VStack(spacing: 0) {
                     sectionLabel("settings_updates")
                     VStack(spacing: 0) {
                         settingRow("automatically_check_updates") {
@@ -323,10 +406,50 @@ struct SettingsView: View {
                     .modifier(SurfaceCard())
                     .padding(.horizontal, 12)
                 }
-                .padding(.bottom, 12)
-            }
-            .frame(height: 550)
     }
+
+    private func loadClaudeManualDrafts() {
+        guard !didLoadClaudeManual else { return }
+        didLoadClaudeManual = true
+        claudeManualBaseURL = model.claudeManualAPIConfiguration.baseURL
+        claudeManualToken = model.claudeManualAPIConfiguration.authToken
+        claudeManualModel = model.claudeManualAPIConfiguration.modelID
+    }
+
+    private func saveClaudeManual() {
+        model.saveClaudeManualAPIConfiguration(ClaudeManualAPIConfiguration(
+            baseURL: claudeManualBaseURL, authToken: claudeManualToken, modelID: claudeManualModel))
+        didLoadClaudeManual = false
+        loadClaudeManualDrafts()
+    }
+
+    private func clearClaudeManual() {
+        claudeManualBaseURL = ""
+        claudeManualToken = ""
+        claudeManualModel = ""
+        claudeFetchedModels = []
+        claudeFetchError = nil
+        model.saveClaudeManualAPIConfiguration(ClaudeManualAPIConfiguration())
+    }
+
+    private func fetchClaudeModels() async {
+        isFetchingClaudeModels = true
+        claudeFetchError = nil
+        defer { isFetchingClaudeModels = false }
+        do {
+            let models = try await ModelListClient().fetchModels(
+                domain: claudeManualBaseURL, key: claudeManualToken)
+            claudeFetchedModels = models
+            if claudeManualModel.isEmpty, let first = models.first {
+                claudeManualModel = first
+            }
+        } catch let error as ModelListError {
+            claudeFetchError = error.message(language: model.settings.language)
+        } catch {
+            claudeFetchError = error.localizedDescription
+        }
+    }
+
 
     private var rowDivider: some View {
         Divider().padding(.horizontal, SwitcherDesign.inset)

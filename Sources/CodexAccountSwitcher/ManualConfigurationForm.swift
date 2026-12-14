@@ -51,6 +51,32 @@ final class ManualConfigurationDraft: ObservableObject {
         models.filter { selectedModels.contains($0) }
     }
 
+    /// Catalog persisted for a direct connection: checked models in upstream
+    /// order, with a hand-typed model (even one absent from the fetched list)
+    /// first so it stays selectable as the default model.
+    var modelsToSave: [String] {
+        var result = selectedModelList
+        if let manualModelID, !result.contains(manualModelID) {
+            result.insert(manualModelID, at: 0)
+        }
+        return result
+    }
+
+    /// Model ID persisted as the profile default: the hand-typed value wins,
+    /// otherwise the first checked model, otherwise no override.
+    var defaultModelIDToSave: String? {
+        manualModelID ?? selectedModelList.first
+    }
+
+    /// Keeps a hand-typed model ID when the checked set changes; only a
+    /// value that came from the fetched list (or an empty field) tracks the
+    /// first checked model.
+    private func syncSelectedModelFromSelection() {
+        let current = selectedModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard current.isEmpty || models.contains(current) else { return }
+        selectedModel = selectedModelList.first ?? ""
+    }
+
     /// Models shown in the list after the search filter is applied.
     var filteredModels: [String] {
         let query = modelSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -127,7 +153,7 @@ final class ManualConfigurationDraft: ObservableObject {
                 guard let self, !Task.isCancelled, generation == requestID else { return }
                 self.models = free
                 self.selectedModels = Set(free.filter(Self.isDefaultFreeModel))
-                if let first = self.selectedModelList.first { self.selectedModel = first }
+                self.syncSelectedModelFromSelection()
                 self.isFetchingFreeModels = false
             } catch {
                 guard let self, !Task.isCancelled, generation == requestID else { return }
@@ -148,16 +174,17 @@ final class ManualConfigurationDraft: ObservableObject {
 
     func selectAllModels() {
         selectedModels = Set(models)
-        if let first = selectedModelList.first { selectedModel = first }
+        syncSelectedModelFromSelection()
     }
 
     func clearModels() {
         selectedModels = []
+        syncSelectedModelFromSelection()
     }
 
     func setModel(_ id: String, selected: Bool) {
         if selected { selectedModels.insert(id) } else { selectedModels.remove(id) }
-        if !selectedModels.contains(selectedModel) { selectedModel = selectedModelList.first ?? "" }
+        syncSelectedModelFromSelection()
     }
 
     func load(_ details: ManualConfigurationDetails) {
@@ -346,8 +373,8 @@ struct ManualConfigurationForm: View {
                 Button(model.text("save_manual_configuration")) {
                     Task {
                         do {
-                            let selectedModels = draft.selectedModelList
-                            if let first = selectedModels.first { draft.selectedModel = first }
+                            let selectedModels = draft.modelsToSave
+                            draft.selectedModel = draft.defaultModelIDToSave ?? "" 
                             let targetID: UUID
                             if let editingID {
                                 targetID = editingID

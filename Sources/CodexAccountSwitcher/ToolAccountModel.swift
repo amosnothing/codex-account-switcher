@@ -22,6 +22,7 @@ extension AppModel {
             toolProfiles[tool] = (try? service.profiles(tool: tool)) ?? []
             toolActiveProfileIDs[tool] = (try? service.activeProfileID(tool: tool)) ?? nil
             if tool == .claudeCode { toolClientSettings = (try? service.loadClientSettings()) ?? .default }
+            if tool == .claudeCode { claudeManualAPIConfiguration = (try? service.loadClaudeManualAPIConfiguration()) ?? .init() }
             if let identity = service.liveIdentity(tool: tool) {
                 toolLiveIdentities[tool] = identity.email ?? identity.accountID ?? tool.displayName
             } else {
@@ -117,6 +118,18 @@ extension AppModel {
         toolClientSettings.antigravityGeminiDirOverride = value.trimmingCharacters(in: .whitespacesAndNewlines)
         try? resolvedToolAccountService.saveClientSettings(toolClientSettings)
         loadToolAccounts()
+    }
+
+    /// Persists the Claude Code manual API override into its settings.json
+    /// and refreshes the visible fields from disk.
+    func saveClaudeManualAPIConfiguration(_ configuration: ClaudeManualAPIConfiguration) {
+        do {
+            try resolvedToolAccountService.saveClaudeManualAPIConfiguration(configuration)
+            claudeManualAPIConfiguration = (try? resolvedToolAccountService.loadClaudeManualAPIConfiguration()) ?? configuration
+            toolNotice = text("tool_claude_manual_saved")
+        } catch {
+            reportError(error)
+        }
     }
 
     var resolvedClaudeConfigDirPath: String { resolvedToolAccountService.displayClaudeConfigDir().path }

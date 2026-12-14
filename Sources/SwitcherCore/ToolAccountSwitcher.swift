@@ -67,6 +67,7 @@ public enum ToolAccountError: Error, Equatable, Sendable, CustomStringConvertibl
     case profileNotFound(UUID)
     case corruptedStore
     case applyFailed(ExternalTool)
+    case invalidManualConfiguration
 
     public var description: String {
         switch self {
@@ -74,6 +75,8 @@ public enum ToolAccountError: Error, Equatable, Sendable, CustomStringConvertibl
         case .profileNotFound: return "That saved tool account no longer exists."
         case .corruptedStore: return "The saved tool account store is corrupted."
         case .applyFailed(let tool): return "Failed to apply the \(tool.displayName) login; the previous login was restored."
+        case .invalidManualConfiguration:
+            return "Enter a valid API base URL (http/https, no credentials), a whitespace-free API key, and a valid model ID."
         }
     }
 }
@@ -163,6 +166,52 @@ public struct ToolClientSettings: Codable, Equatable, Sendable {
     public static let `default` = ToolClientSettings()
 }
 
+/// Manual API override for Claude Code, persisted in the `env` block of
+/// `~/.claude/settings.json` (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN /
+/// ANTHROPIC_MODEL) — the same mechanism Claude Code itself documents.
+/// Empty fields remove the corresponding env key. Antigravity has no
+/// equivalent public setting, so manual endpoints/models are Codex/Claude only.
+public struct ClaudeManualAPIConfiguration: Codable, Equatable, Sendable {
+    public var baseURL: String = ""
+    public var authToken: String = ""
+    public var modelID: String = ""
+
+    public init(baseURL: String = "", authToken: String = "", modelID: String = "") {
+        self.baseURL = baseURL; self.authToken = authToken; self.modelID = modelID
+    }
+
+    public var isEmpty: Bool {
+        baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && authToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Trimmed copy with every field validated; throws on invalid input so a
+    /// bad edit never half-writes settings.json.
+    public func validated() throws -> ClaudeManualAPIConfiguration {
+        let baseURL = self.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let authToken = self.authToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modelID = self.modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !baseURL.isEmpty {
+            guard let url = URLComponents(string: baseURL),
+                  ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                  let host = url.host, !host.isEmpty,
+                  url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+                  !baseURL.contains(where: { $0.isWhitespace })
+            else { throw ToolAccountError.invalidManualConfiguration }
+        }
+        if !authToken.isEmpty {
+            guard authToken.utf8.count <= 16_384,
+                  authToken.utf8.allSatisfy({ $0 > 32 && $0 < 127 })
+            else { throw ToolAccountError.invalidManualConfiguration }
+        }
+        if !modelID.isEmpty && !ManualAPIConfiguration.validModelID(modelID) {
+            throw ToolAccountError.invalidManualConfiguration
+        }
+        return ClaudeManualAPIConfiguration(baseURL: baseURL, authToken: authToken, modelID: modelID)
+    }
+}
+
 public final class ToolAccountService: @unchecked Sendable {
     public let baseURL: URL
     public let homeDirectory: URL
@@ -218,6 +267,56 @@ public final class ToolAccountService: @unchecked Sendable {
     public func displayClaudeConfigDir() -> URL { claudeConfigDir }
     /// Directory shown in Antigravity settings (what switching will use).
     public func displayGeminiDir() -> URL { geminiDir }
+
+    // MARK: - Claude Code manual API configuration
+
+    private var claudeSettingsURL: URL { claudeConfigDir.appending(path: "settings.json") }
+
+    /// Current manual override from `settings.json` `env`; absent file/keys
+    /// read as empty (no override).
+    public func loadClaudeManualAPIConfiguration() throws -> ClaudeManualAPIConfiguration {
+        guard fileManager.fileExists(atPath: claudeSettingsURL.path) else { return ClaudeManualAPIConfiguration() }
+        let data = try Data(contentsOf: claudeSettingsURL)
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw ToolAccountError.corruptedStore
+        }
+        let env = object["env"] as? [String: Any] ?? [:]
+        return ClaudeManualAPIConfiguration(
+            baseURL: env["ANTHROPIC_BASE_URL"] as? String ?? "",
+            authToken: env["ANTHROPIC_AUTH_TOKEN"] as? String ?? "",
+            modelID: env["ANTHROPIC_MODEL"] as? String ?? ""
+        )
+    }
+
+    /// Merges the manual override into `settings.json`, preserving every
+    /// other key (including unrelated `env` entries). Empty fields remove
+    /// their env key; once `env` is empty the key itself is removed.
+    public func saveClaudeManualAPIConfiguration(_ configuration: ClaudeManualAPIConfiguration) throws {
+        let config = try configuration.validated()
+        lock.lock(); defer { lock.unlock() }
+        var object: [String: Any] = [:]
+        if fileManager.fileExists(atPath: claudeSettingsURL.path) {
+            let data = try Data(contentsOf: claudeSettingsURL)
+            guard let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw ToolAccountError.corruptedStore
+            }
+            object = parsed
+        }
+        var env = object["env"] as? [String: Any] ?? [:]
+        let envKeys: [(key: String, field: KeyPath<ClaudeManualAPIConfiguration, String>)] = [
+            ("ANTHROPIC_BASE_URL", \ClaudeManualAPIConfiguration.baseURL),
+            ("ANTHROPIC_AUTH_TOKEN", \ClaudeManualAPIConfiguration.authToken),
+            ("ANTHROPIC_MODEL", \ClaudeManualAPIConfiguration.modelID),
+        ]
+        for entry in envKeys {
+            let value = config[keyPath: entry.field]
+            if value.isEmpty { env.removeValue(forKey: entry.key) } else { env[entry.key] = value }
+        }
+        if env.isEmpty { object.removeValue(forKey: "env") } else { object["env"] = env }
+        let updated = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        try fileManager.createDirectory(at: claudeConfigDir, withIntermediateDirectories: true)
+        try writeSecret(updated, to: claudeSettingsURL)
+    }
 
     // MARK: - Registry
 

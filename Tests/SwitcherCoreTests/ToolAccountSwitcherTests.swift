@@ -247,4 +247,54 @@ struct ToolAccountSwitcherTests {
             try service.saveCurrent(tool: .antigravity)
         }
     }
+
+    @Test("Claude Code: manual API override merges into settings.json env and clears cleanly")
+    func claudeManualAPIConfiguration() throws {
+        let home = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let service = ToolAccountService(baseURL: home.appending(path: "store"), homeDirectory: home, keychain: nil)
+
+        // Pre-existing settings keep unrelated keys and env entries.
+        let claudeDir = home.appending(path: ".claude", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        let existing: [String: Any] = [
+            "model": "opus",
+            "env": ["KEEP_ME": "1", "ANTHROPIC_MODEL": "old-model"],
+        ]
+        try JSONSerialization.data(withJSONObject: existing).write(
+            to: claudeDir.appending(path: "settings.json"))
+
+        #expect(try service.loadClaudeManualAPIConfiguration().modelID == "old-model")
+        try service.saveClaudeManualAPIConfiguration(ClaudeManualAPIConfiguration(
+            baseURL: "https://api.example.test", authToken: "sk-test", modelID: "my/model-1"))
+        let loaded = try service.loadClaudeManualAPIConfiguration()
+        #expect(loaded.baseURL == "https://api.example.test")
+        #expect(loaded.authToken == "sk-test")
+        #expect(loaded.modelID == "my/model-1")
+        let object = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: claudeDir.appending(path: "settings.json"))) as? [String: Any]
+        #expect(object?["model"] as? String == "opus")
+        let env = object?["env"] as? [String: Any]
+        #expect(env?["KEEP_ME"] as? String == "1")
+        #expect(env?["ANTHROPIC_BASE_URL"] as? String == "https://api.example.test")
+
+        // Clearing removes only our keys; KEEP_ME and the top level survive.
+        try service.saveClaudeManualAPIConfiguration(ClaudeManualAPIConfiguration())
+        #expect(try service.loadClaudeManualAPIConfiguration().isEmpty)
+        let cleared = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: claudeDir.appending(path: "settings.json"))) as? [String: Any]
+        #expect((cleared?["env"] as? [String: Any])?["KEEP_ME"] as? String == "1")
+        #expect(cleared?["env"] as? [String: Any] != nil)
+
+        // Invalid input is rejected before anything is written.
+        #expect(throws: ToolAccountError.invalidManualConfiguration) {
+            try service.saveClaudeManualAPIConfiguration(ClaudeManualAPIConfiguration(
+                baseURL: "https://user:pass@example.test"))
+        }
+        #expect(throws: ToolAccountError.invalidManualConfiguration) {
+            try service.saveClaudeManualAPIConfiguration(ClaudeManualAPIConfiguration(
+                authToken: "has space"))
+        }
+        #expect(try service.loadClaudeManualAPIConfiguration().isEmpty)
+    }
 }

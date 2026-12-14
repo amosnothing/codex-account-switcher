@@ -54,6 +54,7 @@ final class AppModel: AccountController, @MainActor ObservableObject {
         didSet { UserDefaults.standard.set(selectedClientTool.rawValue, forKey: "selectedClientTool") }
     }
     @Published var toolClientSettings: ToolClientSettings = .default
+    @Published var claudeManualAPIConfiguration: ClaudeManualAPIConfiguration = .init()
     private var routing: LocalRoutingCoordinator?
     private var selectionDesktop: (any DesktopControlling)?
     private let selectionModelClient: any ModelListFetching

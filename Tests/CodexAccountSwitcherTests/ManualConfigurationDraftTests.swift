@@ -55,6 +55,29 @@ struct ManualConfigurationDraftTests {
         #expect(draft.selectedModels.isEmpty)
     }
 
+    @Test func handTypedModelWinsOverCheckedSelectionAndSurvivesToggles() async {
+        let draft = ManualConfigurationDraft(client: ImmediateModels())
+        draft.domain = "example.test"
+        draft.key = "key"
+        draft.name = "Work"
+        await draft.fetchModels()?.value
+        // Type a model the endpoint never listed, then check a listed one:
+        // the hand-typed value must stay the default and join the catalog.
+        draft.selectedModel = "hand/typed-model"
+        draft.setModel("model-b", selected: true)
+        #expect(draft.selectedModel == "hand/typed-model")
+        #expect(draft.defaultModelIDToSave == "hand/typed-model")
+        #expect(draft.modelsToSave == ["hand/typed-model", "model-b"])
+        draft.setModel("model-b", selected: false)
+        #expect(draft.selectedModel == "hand/typed-model")
+        #expect(draft.modelsToSave == ["hand/typed-model"])
+        // Clearing the text falls back to the first checked model again.
+        draft.setModel("model-a", selected: true)
+        draft.selectedModel = ""
+        #expect(draft.defaultModelIDToSave == "model-a")
+        #expect(draft.modelsToSave == ["model-a"])
+    }
+
     @Test func editingLoadsExistingFieldsAndClearsTheSecretOnClose() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "editor-draft-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
