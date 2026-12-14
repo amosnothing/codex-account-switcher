@@ -41,11 +41,12 @@ struct ManualConfigurationDraftTests {
         await draft.fetchFreeModels()?.value
         #expect(draft.models == [
             "google/gemini:free", "meta-llama/llama:free", "openai/gpt-oss:free",
-            "deepseek/r1:free", "qwen/qwen3:free", "anthropic/claude:free",
+            "deepseek/r1:free", "qwen/qwen3:free", "nvidia/nemotron:free",
+            "anthropic/claude:free",
         ])
         #expect(draft.selectedModels == [
             "google/gemini:free", "meta-llama/llama:free", "openai/gpt-oss:free",
-            "deepseek/r1:free", "qwen/qwen3:free",
+            "deepseek/r1:free", "qwen/qwen3:free", "nvidia/nemotron:free",
         ])
         #expect(draft.selectedModel == "google/gemini:free")
         #expect(!draft.selectedModels.contains("anthropic/claude:free"))
@@ -157,7 +158,8 @@ private struct FreeModels: ModelListFetching {
     func fetchModels(domain: String, key: String) async throws -> [String] {
         [
             "google/gemini:free", "meta-llama/llama:free", "openai/gpt-oss:free",
-            "deepseek/r1:free", "qwen/qwen3:free", "anthropic/claude:free", "openai/gpt-4o",
+            "deepseek/r1:free", "qwen/qwen3:free", "nvidia/nemotron:free",
+            "anthropic/claude:free", "openai/gpt-4o", "nvidia/nemotron-paid",
         ]
     }
 }

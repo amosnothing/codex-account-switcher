@@ -169,7 +169,7 @@ final class ManualConfigurationDraft: ObservableObject {
 
     static func isDefaultFreeModel(_ id: String) -> Bool {
         let lower = id.lowercased()
-        return ["google/", "meta", "openai/", "deepseek/", "qwen/"].contains { lower.hasPrefix($0) }
+        return ["google/", "meta", "openai/", "deepseek/", "qwen/", "nvidia/"].contains { lower.hasPrefix($0) }
     }
 
     func selectAllModels() {
