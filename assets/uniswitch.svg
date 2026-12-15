@@ -1,12 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 600 600">
   <defs>
-    <linearGradient id="switch" gradientUnits="userSpaceOnUse" x1="118" y1="0" x2="546" y2="0">
-      <stop offset="0" stop-color="#b388ff"/>
-      <stop offset="0.38" stop-color="#7d8cff"/>
-      <stop offset="0.72" stop-color="#38c8e8"/>
-      <stop offset="1" stop-color="#4ef0c8"/>
+    <linearGradient id="mint" gradientUnits="userSpaceOnUse" x1="120" y1="330" x2="480" y2="80">
+      <stop stop-color="#00b8ff"/>
+      <stop offset="0.65" stop-color="#38ffda"/>
+      <stop offset="1" stop-color="#adffdf"/>
+    </linearGradient>
+    <linearGradient id="sun" gradientUnits="userSpaceOnUse" x1="120" y1="330" x2="480" y2="80">
+      <stop stop-color="#ff5062"/>
+      <stop offset="0.65" stop-color="#ffab39"/>
+      <stop offset="1" stop-color="#ffe680"/>
     </linearGradient>
   </defs>
-  <!-- UniSwitch mark: a U-shaped channel (Uni) that turns upward into an arrow (Switch). -->
-  <path fill="url(#switch)" d="M118 214Q118 188 144 188H172Q198 188 198 214V380C198 438 238 478 300 478C362 478 402 438 402 380V192H338L442 72L546 192H482V380C482 482 402 552 300 552C198 552 118 482 118 380Z"/>
+  <!-- Two opposed arrows form an S, split by a diagonal gap for monochrome use. -->
+  <path fill="url(#mint)" d="M338 89V61Q338 34 364 48L515 130Q541 144 515 158L364 240Q338 254 338 227V199H212C173 199 169 240 208 249L294 269L219 344C25 313 45 89 212 89Z"/>
+  <path transform="rotate(180 300 300)" fill="url(#sun)" d="M338 89V61Q338 34 364 48L515 130Q541 144 515 158L364 240Q338 254 338 227V199H212C173 199 169 240 208 249L294 269L219 344C25 313 45 89 212 89Z"/>
 </svg>
