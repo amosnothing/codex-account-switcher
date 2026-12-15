@@ -9,7 +9,8 @@ struct ClientIcon: View {
     private static let images: [SwitcherClientTool: NSImage] = Dictionary(
         uniqueKeysWithValues: SwitcherClientTool.allCases.compactMap { client -> (SwitcherClientTool, NSImage)? in
             let workspace = NSWorkspace.shared
-            if let url = workspace.urlForApplication(withBundleIdentifier: bundleIdentifier(for: client)),
+            if let identifier = bundleIdentifier(for: client),
+                let url = workspace.urlForApplication(withBundleIdentifier: identifier),
                 usesApplicationIcon(for: client, at: url)
             {
                 return (client, workspace.icon(forFile: url.path))
@@ -22,10 +23,10 @@ struct ClientIcon: View {
         client != .codex || url.deletingPathExtension().lastPathComponent.localizedCaseInsensitiveContains("Codex")
     }
 
-    private static func bundleIdentifier(for client: SwitcherClientTool) -> String {
+    static func bundleIdentifier(for client: SwitcherClientTool) -> String? {
         switch client {
         case .codex: "com.openai.codex"
-        case .claudeCode: "com.anthropic.claudefordesktop"
+        case .claudeCode: nil  // Always use the bundled Claude mark, independent of Claude Desktop.
         case .deepSeek: "com.deepseek.dsh"
         case .workBuddy: "com.tencent.workbuddy.mac"
         }

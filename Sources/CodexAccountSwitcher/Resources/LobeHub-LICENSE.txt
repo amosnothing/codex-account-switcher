@@ -1,6 +1,6 @@
 Client icons from @lobehub/icons-static-png 2.13.0 (https://github.com/lobehub/lobe-icons)
 
-light/codex-color.png, light/claudecode-color.png, light/deepseek-color.png, light/workbuddy-color.png
+light/codex-color.png, light/claude-color.png, light/deepseek-color.png, light/workbuddy-color.png
 
 MIT License
 

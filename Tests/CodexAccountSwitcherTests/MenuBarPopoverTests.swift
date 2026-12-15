@@ -11,6 +11,10 @@ struct MenuBarPopoverTests {
         #expect(ClientIcon.usesApplicationIcon(for: .codex, at: URL(filePath: "/Applications/Codex.app")))
     }
 
+    @Test func claudeCodeUsesTheBundledMarkEvenWithClaudeDesktopInstalled() {
+        #expect(ClientIcon.bundleIdentifier(for: .claudeCode) == nil)
+    }
+
     @Test func everyClientHasADistinctOfflineIcon() throws {
         var icons = Set<Data>()
         for client in SwitcherClientTool.allCases {
