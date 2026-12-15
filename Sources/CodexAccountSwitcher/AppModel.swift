@@ -49,9 +49,7 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     var toolAccountService: ToolAccountService?
     // Account pages share this selection. Settings has its own navigation.
     private let clientDefaults: UserDefaults
-    @Published var selectedClientTool: SwitcherClientTool = .codex {
-        didSet { clientDefaults.set(selectedClientTool.rawValue, forKey: "selectedClientTool") }
-    }
+    @Published var selectedClientTool: SwitcherClientTool = .codex
     static let pinLimit = 3
     @Published private(set) var pinnedClients: [SwitcherClientTool] {
         didSet { clientDefaults.set(pinnedClients.map(\.rawValue), forKey: "pinnedClients") }
@@ -122,10 +120,6 @@ final class AppModel: AccountController, @MainActor ObservableObject {
         selectionModelClient = manualConfigurationClient
         selectionDesktop = desktop
         super.init(store: store, codex: codex, switchService: switchService, subscriptionClient: subscriptionClient, manualConfigurationClient: manualConfigurationClient)
-        if let raw = clientDefaults.string(forKey: "selectedClientTool"),
-           let tool = SwitcherClientTool(rawValue: raw) {
-            selectedClientTool = tool
-        }
         onWillChange = { [weak self] in self?.objectWillChange.send() }
         onChange = { [weak self] in self?.onSettledChange?() }
         refreshLaunchAtLoginStatus()

@@ -6,7 +6,22 @@ import SwitcherCore
 
 @MainActor
 struct MenuBarPopoverTests {
-    @Test func clientNavigationPersistsPinsAndSelectionIndependently() throws {
+    @Test func codexDoesNotUseTheChatGPTIcon() {
+        #expect(!ClientIcon.usesApplicationIcon(for: .codex, at: URL(filePath: "/Applications/ChatGPT.app")))
+        #expect(ClientIcon.usesApplicationIcon(for: .codex, at: URL(filePath: "/Applications/Codex.app")))
+    }
+
+    @Test func everyClientHasADistinctOfflineIcon() throws {
+        var icons = Set<Data>()
+        for client in SwitcherClientTool.allCases {
+            let image = try #require(ClientIcon.bundledIcon(for: client))
+            #expect(image.isValid)
+            let data = try #require(image.tiffRepresentation)
+            #expect(icons.insert(data).inserted)
+        }
+    }
+
+    @Test func clientNavigationStartsOnCodexAndPreservesPins() throws {
         let suite = "navigation-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -16,7 +31,9 @@ struct MenuBarPopoverTests {
         func reopen() -> AppModel {
             AppModel(store: store, codex: LayoutClient(), switchService: LayoutSwitch(), clientDefaults: defaults)
         }
+        defaults.set("antigravity", forKey: "selectedClientTool")
         let model = reopen()
+        #expect(model.selectedClientTool == .codex)
         #expect(model.pinnedClients == Array(SwitcherClientTool.allCases.prefix(3)))
         #expect(model.clientShortcuts == [.claudeCode, .antigravity])
         model.selectedClientTool = .claudeCode
@@ -24,8 +41,10 @@ struct MenuBarPopoverTests {
         #expect(model.clientShortcuts == [.antigravity])
         model.togglePin(.codex)
         let restored = reopen()
-        #expect(restored.selectedClientTool == .claudeCode)
-        #expect(restored.clientShortcuts == [.antigravity, .codex])
+        #expect(model.selectedClientTool == .claudeCode)
+        #expect(restored.selectedClientTool == .codex)
+        #expect(restored.pinnedClients == [.claudeCode, .antigravity, .codex])
+        #expect(restored.clientShortcuts == [.claudeCode, .antigravity])
         for client in restored.pinnedClients { restored.togglePin(client) }
         #expect(reopen().pinnedClients.isEmpty)
         defaults.set(["unknown", "codex", "codex"], forKey: "pinnedClients")

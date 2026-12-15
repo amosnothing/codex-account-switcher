@@ -1,32 +1,53 @@
+import AppKit
 import SwiftUI
 import SwitcherCore
 
 struct ClientIcon: View {
     let client: SwitcherClientTool
 
+    // Resolve once per launch so account refreshes don't query Launch Services.
+    private static let images: [SwitcherClientTool: NSImage] = Dictionary(
+        uniqueKeysWithValues: SwitcherClientTool.allCases.compactMap { client -> (SwitcherClientTool, NSImage)? in
+            let workspace = NSWorkspace.shared
+            if let url = workspace.urlForApplication(withBundleIdentifier: bundleIdentifier(for: client)),
+                usesApplicationIcon(for: client, at: url)
+            {
+                return (client, workspace.icon(forFile: url.path))
+            }
+            return bundledIcon(for: client).map { (client, $0) }
+        })
+
+    // ChatGPT can register under com.openai.codex, but has a different product icon.
+    static func usesApplicationIcon(for client: SwitcherClientTool, at url: URL) -> Bool {
+        client != .codex || url.deletingPathExtension().lastPathComponent.localizedCaseInsensitiveContains("Codex")
+    }
+
+    private static func bundleIdentifier(for client: SwitcherClientTool) -> String {
+        switch client {
+        case .codex: "com.openai.codex"
+        case .claudeCode: "com.anthropic.claudefordesktop"
+        case .antigravity: "com.google.antigravity"
+        }
+    }
+
+    static func bundledIcon(for client: SwitcherClientTool) -> NSImage? {
+        Bundle.module.url(forResource: "client-\(client.rawValue)", withExtension: "png")
+            .flatMap { NSImage(contentsOf: $0) }
+    }
+
     var body: some View {
-        symbol
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 23, height: 23)
-            .background(color.gradient, in: RoundedRectangle(cornerRadius: 6))
-            .accessibilityHidden(true)
-    }
-
-    @ViewBuilder private var symbol: some View {
-        switch client {
-        case .codex: Image(systemName: "terminal")
-        case .claudeCode: Image(systemName: "sun.max.fill")
-        case .antigravity: Text(verbatim: "A")
+        Group {
+            if let image = Self.images[client] {
+                Image(nsImage: image)
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Text(client.displayName).font(.caption2).minimumScaleFactor(0.5)
+            }
         }
-    }
-
-    private var color: Color {
-        switch client {
-        case .codex: .teal
-        case .claudeCode: .orange
-        case .antigravity: .indigo
-        }
+        .frame(width: 26, height: 26)
+        .accessibilityHidden(true)
     }
 }
 
