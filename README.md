@@ -31,7 +31,7 @@
 
 <p align="center">Original project by <a href="https://liuzhao1225.github.io/codex-account-switcher/about/creator/">Zhao Liu (GitHub: liuzhao1225)</a> · <a href="https://x.com/liuzhao_666">X</a> · <a href="https://space.bilibili.com/1263732318">Bilibili</a></p>
 
-**This project was forked from [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher), originally created by Zhao Liu (liuzhao1225). [amosnothing](https://github.com/amosnothing/codex-account-switcher) independently develops and maintains this fork, adding custom API providers, local routing, and configuration management. Thanks to the original author for making the project open source. The current source version is `1.0.1`.**
+**This project was forked from [liuzhao1225/codex-account-switcher](https://github.com/liuzhao1225/codex-account-switcher), originally created by Zhao Liu (liuzhao1225). [amosnothing](https://github.com/amosnothing/codex-account-switcher) independently develops and maintains this fork, adding custom API providers, local routing, and configuration management. Thanks to the original author for making the project open source. The current source version is `1.1.0`.**
 
 UniSwitch is a free, open-source native app for managing multiple authorized Codex accounts on macOS and Windows. Add personal, work, or client accounts through browser sign-in once, then switch accounts from the macOS menu bar or Windows system tray.
 

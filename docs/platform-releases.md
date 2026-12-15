@@ -12,7 +12,7 @@ only after configuring every signing and notarization secret described below.
 3. Archive the generated App with `ditto -c -k --sequesterRsrc --keepParent`.
    Generate a SHA-256 file from the ZIP directory, so it contains only the ZIP's
    filename rather than a machine-specific path.
-4. In GitHub **Releases → Draft a new release**, create the matching version tag (for example `v1.0.1`) targeting the
+4. In GitHub **Releases → Draft a new release**, create the matching version tag (for example `v1.1.0`) targeting the
    release commit on `main`, paste `.github/release-notes.md`, and attach
    `Codex-Account-Switcher-macos-arm64.zip` and its `.sha256` file.
 5. Publish the release. Manual ZIP releases do not provide signed update feeds;
@@ -40,10 +40,10 @@ macOS and Windows publish together from a single `v<major>.<minor>.<patch>` tag 
 3. **`windows`** — Runs Windows process-tree checks, shared-core Swift tests, host integration checks, WPF UI checks, builds self-contained `Codex-Account-Switcher-windows-x64.exe` with embedded `SwiftRuntime.zip`, and verifies `--self-test`.
 4. **`publish`** — Verifies all artifacts and checksums via `scripts/verify-release-artifacts.mjs` and publishes one GitHub Release, triggering `.github/workflows/pages.yml` to update the hosted Sparkle `appcast.xml`.
 
-## Fork update channel (1.0.0)
+## Fork update channel
 
 The maintained repository is `amosnothing/codex-account-switcher`. Build versions are
-`1.0.1`. Both clients use this repository's GitHub Pages feeds:
+`1.1.0`. Both clients use this repository's GitHub Pages feeds:
 
 - macOS: `https://amosnothing.github.io/codex-account-switcher/updates/macos/appcast.xml`
 - Windows: `https://amosnothing.github.io/codex-account-switcher/updates/windows/latest.json`

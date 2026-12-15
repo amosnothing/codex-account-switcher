@@ -3,7 +3,7 @@ import Foundation
 // Shared account and usage types for both native platform clients.
 
 public enum SwitcherVersion {
-    public static let current = "1.0.1"
+    public static let current = "1.1.0"
 }
 
 public enum UpstreamAPIFormat: String, Codable, CaseIterable, Sendable {
