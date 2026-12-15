@@ -31,6 +31,10 @@ struct ManageAccountsView: View {
                 switch page {
                 case .accounts:
                     toolAccountList
+                case .clientEditor(let profile):
+                    ClientConfigurationForm(model: model, client: model.selectedClientTool, editing: profile) {
+                        page = .accounts
+                    }
                 case .route(let account):
                     routePage(account)
                 case .editManualConfiguration(let account):
@@ -60,6 +64,8 @@ struct ManageAccountsView: View {
         switch page {
         case .accounts:
             model.text("accounts")
+        case .clientEditor(let profile):
+            model.text(profile == nil ? "add_manual_configuration" : "edit_manual_configuration")
         case .route:
             model.text("start_routing")
         case .editManualConfiguration:
@@ -79,22 +85,22 @@ struct ManageAccountsView: View {
         switch page {
         case .accounts:
             onBack()
-        case .remove, .editNote, .manualConfiguration, .openRouterConfiguration, .editManualConfiguration, .route:
+        case .clientEditor, .remove, .editNote, .manualConfiguration, .openRouterConfiguration,
+            .editManualConfiguration, .route:
             page = .accounts
         }
     }
 
-    /// The account list belongs to the selected client tool: Codex keeps its
-    /// full list; Claude Code / Antigravity get the same list treatment.
     @ViewBuilder
     private var toolAccountList: some View {
         switch model.selectedClientTool {
         case .codex:
             accountList
-        case .claudeCode:
-            ToolAccountsView(model: model, tool: .claudeCode)
-        case .antigravity:
-            ToolAccountsView(model: model, tool: .antigravity)
+        case .claudeCode, .deepSeek, .workBuddy:
+            ToolAccountsView(model: model, client: model.selectedClientTool) { profile in
+                page = .clientEditor(profile)
+            }
+            .id(model.selectedClientTool)
         }
     }
 
@@ -456,6 +462,7 @@ struct ManageAccountsView: View {
 }
 
 private enum ManageAccountsPage: Equatable {
+    case clientEditor(ClientConfiguration?)
     case editManualConfiguration(AccountProfile)
     case route(AccountProfile)
     case manualConfiguration
@@ -466,6 +473,7 @@ private enum ManageAccountsPage: Equatable {
 
     var animationKey: Int {
         switch self {
+        case .clientEditor: 6
         case .accounts: 0
         case .manualConfiguration: 1
         case .openRouterConfiguration: 1

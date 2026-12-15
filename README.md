@@ -5,7 +5,7 @@
 <h1 align="center">UniSwitch</h1>
 
 <p align="center">
-  <strong>Manage Codex, Claude Code, and Antigravity accounts on macOS, or Codex accounts on Windows.</strong><br>
+  <strong>Manage Codex, Claude Code, DeepSeek Harness and WorkBuddy configurations on macOS, or Codex accounts on Windows.</strong><br>
   Browser logins, manual API configurations, usage tracking, and macOS local routing for Responses and Chat Completions.
 </p>
 
@@ -146,15 +146,15 @@ Selecting a routed configuration applies its settings and restarts Desktop; exis
 
 This is a Codex-specific local router, with a 32 MiB request-body limit and up to eight concurrent connections. It does not expose LAN access or implement cc-switch's aggregation, multi-app routing, or automatic failover.
 
-## Claude Code & Antigravity accounts
+## macOS client configurations
 
-The menu-bar popover and Manage Accounts share a client selector (**Codex / Claude Code / Antigravity**). Each client has its own account list.
+UniSwitch starts on Codex. Select a client, open **Manage Accounts → Add Manual Configuration**, and enter a name, API base URL and key. Fetch models or type a model ID. Save multiple configurations per client and click **Switch** to apply one. Deleting a saved entry leaves the client's live settings intact.
 
-- **Save Current Login** parks the live login (Claude Code: Keychain `Claude Code-credentials` first, then `~/.claude/.credentials.json`, plus the `oauthAccount`/`userID` identity keys in `~/.claude.json`; Antigravity: Keychain `gemini`/`antigravity`, the `~/.gemini` token files, and editor `state.vscdb` rows). Switching back first parks the current login, then applies the selected one and rolls back on failure.
-- **Claude Code** shares projects/settings/history across accounts — only credentials and identity keys change. Restart running `claude` sessions to pick up the new account.
-- **Antigravity**: if the app is running it is quit before switching (save work first) and reopened afterwards (configurable in Antigravity settings). Saved bundles live under `tool-accounts/` in the app data directory with `0600` files; treat them like the tools' own credential files.
-- **Settings** opens on **General** for launch at login, language, and software updates. **Codex** contains usage display, account list size, automatic resets, and low usage reminders. Claude Code and Antigravity each have their own tab. Browsing settings leaves the selected account list unchanged.
-- **Per-tool settings**: Claude Code settings control credentials-file mirroring, the config directory, and an optional manual API override (base URL / key / model ID, typeable by hand with optional model-list fetching) saved to the `env` block of `~/.claude/settings.json` (`ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_MODEL`; empty fields are removed). A hand-typed Codex model ID is preserved over the checked model list. Antigravity is Google OAuth only with no local endpoint/model setting, so manual models are unavailable there. Settings are persisted per tool and applied on the next switch.
+- **Claude Code** uses Anthropic Messages with an optional model ID. Save and switch logins, import an existing API configuration or switch back to login. Overrides use three environment variables in `~/.claude/settings.json` by default. Settings supports a custom directory. Start a new session after switching.
+- **DeepSeek Harness** accepts Chat Completions and Responses with a required model ID. The UniSwitch provider and default model are written to `~/.dsh/profiles/desktop/cordis.patch.yml` with a dedicated key reference in `~/.dsh/.credentials.yaml`. YAML serialization can change formatting and comments. Restart the client if necessary.
+- **WorkBuddy** accepts the same two protocols and requires a model ID. Include the version path in the base URL, for example `https://example.com/v1`. Switching updates the UniSwitch custom model in `~/.workbuddy/models.json` while preserving other models. Existing conversations may require selecting that model manually.
+
+Configurations and keys are stored under `client-configurations/` in the application data directory with file permissions `0600`. Clients also retain applied keys. Antigravity has been removed from navigation and its saved login archives remain on disk.
 
 ## Privacy & Architecture
 

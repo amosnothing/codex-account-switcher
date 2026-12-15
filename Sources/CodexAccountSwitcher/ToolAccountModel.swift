@@ -1,11 +1,7 @@
-import AppKit
 import Foundation
 import SwitcherCore
 
 extension AppModel {
-    /// Service used by the Other Tools page. `live()` wires it to the Codex
-    /// store's base directory; tests that build AppModel without `live()`
-    /// get the same default location AccountStore uses on macOS.
     var resolvedToolAccountService: ToolAccountService {
         if let toolAccountService { return toolAccountService }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -16,23 +12,71 @@ extension AppModel {
         return service
     }
 
+    var configurationStore: ClientConfigurationStore {
+        ClientConfigurationStore(service: resolvedToolAccountService)
+    }
+
     func loadToolAccounts() {
         let service = resolvedToolAccountService
-        for tool in ExternalTool.allCases {
-            toolProfiles[tool] = (try? service.profiles(tool: tool)) ?? []
-            toolActiveProfileIDs[tool] = (try? service.activeProfileID(tool: tool)) ?? nil
-            if tool == .claudeCode { toolClientSettings = (try? service.loadClientSettings()) ?? .default }
-            if tool == .claudeCode { claudeManualAPIConfiguration = (try? service.loadClaudeManualAPIConfiguration()) ?? .init() }
-            if let identity = service.liveIdentity(tool: tool) {
-                toolLiveIdentities[tool] = identity.email ?? identity.accountID ?? tool.displayName
-            } else {
-                toolLiveIdentities.removeValue(forKey: tool)
-            }
+        do {
+            toolProfiles[.claudeCode] = try service.profiles(tool: .claudeCode)
+            toolActiveProfileIDs[.claudeCode] = try service.activeProfileID(tool: .claudeCode)
+            toolClientSettings = try service.loadClientSettings()
+            claudeManualAPIConfiguration = try service.loadClaudeManualAPIConfiguration()
+            let identity = service.liveIdentity(tool: .claudeCode)
+            toolLiveIdentities[.claudeCode] = identity?.email ?? identity?.accountID
+        } catch { reportError(error) }
+        refreshConfigurations()
+    }
+
+    func refreshConfigurations() {
+        do {
+            clientConfigurations = try configurationStore.profiles()
+            appliedClientIDs = [:]
+            refreshAppliedConfiguration()
+        } catch { reportConfigurationError(error) }
+    }
+
+    func refreshAppliedConfiguration() {
+        let client = selectedClientTool
+        guard client != .codex else { return }
+        do {
+            appliedClientIDs[client] = try configurationStore.appliedID(for: client, profiles: clientConfigurations)
+        } catch {
+            appliedClientIDs[client] = nil
+            reportConfigurationError(error)
         }
     }
 
-    func saveCurrentToolAccount(_ tool: ExternalTool) async {
+    func reportConfigurationError(_ error: Error) {
+        if let error = error as? ManualConfigurationError {
+            reportError(error)
+        } else {
+            let message = text(error is ClientConfigError ? "client_model_conflict" : "client_write_error")
+            reportError(
+                NSError(domain: "UniSwitch.Configuration", code: 1, userInfo: [NSLocalizedDescriptionKey: message]))
+        }
+    }
+
+    func applyConfiguration(_ profile: ClientConfiguration) {
+        do {
+            try configurationStore.apply(profile)
+            loadToolAccounts()
+            toolNotice = text(profile.client.applyHint)
+        } catch { reportConfigurationError(error) }
+    }
+
+    func clearClaudeOverride() {
         guard !isToolBusy else { return }
+        do {
+            try configurationStore.setClaude(.init())
+            loadToolAccounts()
+            toolNotice = text("claude_restart_hint")
+        } catch { reportConfigurationError(error) }
+    }
+
+    func saveCurrentToolAccount(_ tool: ExternalTool) async {
+        guard !isToolBusy, tool == .claudeCode else { return }
         isToolBusy = true
         defer { isToolBusy = false }
         let service = resolvedToolAccountService
@@ -50,41 +94,40 @@ extension AppModel {
     }
 
     func switchToolAccount(_ profile: ToolAccountProfile) async {
-        guard !isToolBusy else { return }
+        guard !isToolBusy, profile.tool == .claudeCode else { return }
         isToolBusy = true
         defer { isToolBusy = false }
         let service = resolvedToolAccountService
 
-        // Antigravity keeps its login in memory/shared state while running;
-        // writing underneath it would be overwritten on exit. Quit it first
-        // and reopen afterwards (only if it was running).
-        var reopenAntigravity = false
-        if profile.tool == .antigravity {
-            reopenAntigravity = await quitAntigravityIfRunning()
-        }
-
         do {
-            let result = try await Task.detached(priority: .userInitiated) {
-                try service.switchTo(tool: profile.tool, id: profile.id)
-            }.value
-            if reopenAntigravity, toolClientSettings.antigravityReopenAfterSwitch { relaunchAntigravity() }
-            let hint = text(profile.tool == .claudeCode ? "claude_restart_hint" : "antigravity_restart_hint")
+            let previous = try service.loadClaudeManualAPIConfiguration()
+            try configurationStore.setClaude(.init())
+            let result: ToolSwitchResult
+            do {
+                result = try await Task.detached(priority: .userInitiated) {
+                    try service.switchTo(tool: profile.tool, id: profile.id)
+                }.value
+            } catch {
+                if !previous.isEmpty { try service.saveClaudeManualAPIConfiguration(previous) }
+                throw error
+            }
+            let hint = text("claude_restart_hint")
             if result.warnings.contains("claude_keychain_write_failed")
-                || result.warnings.contains("antigravity_keychain_write_failed")
-                || result.warnings.contains("claude_credentials_file_not_mirrored") {
-                toolNotice = String(format: text("tool_switched"), result.profile.displayTitle, text("tool_keychain_warning"))
+                || result.warnings.contains("claude_credentials_file_not_mirrored")
+            {
+                toolNotice = String(
+                    format: text("tool_switched"), result.profile.displayTitle, text("tool_keychain_warning"))
             } else {
                 toolNotice = String(format: text("tool_switched"), result.profile.displayTitle, hint)
             }
             loadToolAccounts()
         } catch {
-            if reopenAntigravity, toolClientSettings.antigravityReopenAfterSwitch { relaunchAntigravity() }
             reportError(error)
         }
     }
 
     func deleteToolAccount(_ profile: ToolAccountProfile) async {
-        guard !isToolBusy else { return }
+        guard !isToolBusy, profile.tool == .claudeCode else { return }
         isToolBusy = true
         defer { isToolBusy = false }
         let service = resolvedToolAccountService
@@ -100,57 +143,29 @@ extension AppModel {
 
     func setClaudeMirrorCredentialsFile(_ enabled: Bool) {
         toolClientSettings.claudeMirrorCredentialsFile = enabled
-        try? resolvedToolAccountService.saveClientSettings(toolClientSettings)
+        do { try resolvedToolAccountService.saveClientSettings(toolClientSettings) } catch {
+            reportConfigurationError(error)
+        }
     }
 
     func setClaudeConfigDirOverride(_ value: String) {
         toolClientSettings.claudeConfigDirOverride = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        try? resolvedToolAccountService.saveClientSettings(toolClientSettings)
-        loadToolAccounts()
-    }
-
-    func setAntigravityReopenAfterSwitch(_ enabled: Bool) {
-        toolClientSettings.antigravityReopenAfterSwitch = enabled
-        try? resolvedToolAccountService.saveClientSettings(toolClientSettings)
-    }
-
-    func setAntigravityGeminiDirOverride(_ value: String) {
-        toolClientSettings.antigravityGeminiDirOverride = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        try? resolvedToolAccountService.saveClientSettings(toolClientSettings)
-        loadToolAccounts()
-    }
-
-    /// Persists the Claude Code manual API override into its settings.json
-    /// and refreshes the visible fields from disk.
-    func saveClaudeManualAPIConfiguration(_ configuration: ClaudeManualAPIConfiguration) {
-        do {
-            try resolvedToolAccountService.saveClaudeManualAPIConfiguration(configuration)
-            claudeManualAPIConfiguration = (try? resolvedToolAccountService.loadClaudeManualAPIConfiguration()) ?? configuration
-            toolNotice = text("tool_claude_manual_saved")
-        } catch {
-            reportError(error)
+        do { try resolvedToolAccountService.saveClientSettings(toolClientSettings) } catch {
+            reportConfigurationError(error)
         }
+        loadToolAccounts()
     }
 
     var resolvedClaudeConfigDirPath: String { resolvedToolAccountService.displayClaudeConfigDir().path }
-    var resolvedGeminiDirPath: String { resolvedToolAccountService.displayGeminiDir().path }
+}
 
-    /// Returns true if Antigravity was running (and is now quit).
-    private func quitAntigravityIfRunning() async -> Bool {
-        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.antigravity")
-        guard !apps.isEmpty else { return false }
-        for app in apps { app.terminate() }
-        for _ in 0..<50 {
-            if NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.antigravity").isEmpty {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: 200_000_000)
+extension SwitcherClientTool {
+    var applyHint: String {
+        switch self {
+        case .claudeCode: "client_claude_hint"
+        case .deepSeek: "client_deepseek_hint"
+        case .workBuddy: "client_workbuddy_hint"
+        case .codex: "manual_restart_required"
         }
-        return true
-    }
-
-    private func relaunchAntigravity() {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.antigravity") else { return }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
     }
 }

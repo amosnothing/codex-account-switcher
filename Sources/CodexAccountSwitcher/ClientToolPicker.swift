@@ -26,7 +26,8 @@ struct ClientIcon: View {
         switch client {
         case .codex: "com.openai.codex"
         case .claudeCode: "com.anthropic.claudefordesktop"
-        case .antigravity: "com.google.antigravity"
+        case .deepSeek: "com.deepseek.dsh"
+        case .workBuddy: "com.tencent.workbuddy.mac"
         }
     }
 
@@ -190,7 +191,7 @@ struct ToolAccountRowView: View {
                 .fill(isActive ? SwitcherDesign.accent : Color.secondary.opacity(0.35))
                 .frame(width: 26, height: 26)
                 .overlay {
-                    Text(profile.tool == .claudeCode ? "C" : "A")
+                    Text("C")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
                 }

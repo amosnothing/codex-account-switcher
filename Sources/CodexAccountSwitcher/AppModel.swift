@@ -49,7 +49,14 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     var toolAccountService: ToolAccountService?
     // Account pages share this selection. Settings has its own navigation.
     private let clientDefaults: UserDefaults
-    @Published var selectedClientTool: SwitcherClientTool = .codex
+    @Published var selectedClientTool: SwitcherClientTool = .codex {
+        didSet {
+            toolNotice = nil
+            refreshAppliedConfiguration()
+        }
+    }
+    @Published var clientConfigurations: [ClientConfiguration] = []
+    @Published var appliedClientIDs: [SwitcherClientTool: UUID] = [:]
     static let pinLimit = 3
     @Published private(set) var pinnedClients: [SwitcherClientTool] {
         didSet { clientDefaults.set(pinnedClients.map(\.rawValue), forKey: "pinnedClients") }
@@ -68,8 +75,9 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     }
 
     func accountCount(for client: SwitcherClientTool) -> Int {
-        guard let tool = client.externalTool else { return accounts.count }
-        return toolProfiles[tool]?.count ?? 0
+        if client == .codex { return accounts.count }
+        let logins = client.externalTool.flatMap { toolProfiles[$0]?.count } ?? 0
+        return logins + clientConfigurations.filter { $0.client == client }.count
     }
 
     @Published var toolClientSettings: ToolClientSettings = .default

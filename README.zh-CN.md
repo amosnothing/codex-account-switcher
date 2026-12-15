@@ -5,7 +5,7 @@
 <h1 align="center">UniSwitch</h1>
 
 <p align="center">
-  <strong>在 macOS 上管理 Codex、Claude Code 和 Antigravity 账号，在 Windows 上管理 Codex 账号。</strong><br>
+  <strong>在 macOS 上管理 Codex、Claude Code、DeepSeek Harness 和 WorkBuddy 配置，在 Windows 上管理 Codex 账号。</strong><br>
   支持浏览器登录、手动 API 配置、额度查询，以及 macOS 上的 Responses / Chat Completions 本地路由。
 </p>
 
@@ -140,15 +140,15 @@ macOS 编辑只保存配置，不立即应用、不重启 Codex。选择配置�
 
 此实现面向本机 Codex 的 Responses 请求，不是通用 HTTP 代理；请求体最大 32 MiB、并发最多 8 个，不开放局域网访问。不包含 cc-switch 的聚合、多应用转发或自动故障转移。
 
-## Claude Code 与 Antigravity 账号
+## macOS 客户端配置
 
-菜单栏弹窗与「管理账号」共用客户端切换器（**Codex / Claude Code / Antigravity**），每个客户端都有独立的账号列表。
+UniSwitch 启动时选中 Codex。在菜单栏选择客户端，打开「管理账号」→「手动添加配置」。输入名称、API 基础地址和密钥，拉取模型或手填模型 ID。可为同一客户端保存多套配置。保存后点击「切换」才会写入客户端。删除列表项不会撤销已写入的配置。
 
-- **保存当前登录**会存档当前登录（Claude Code：优先钥匙串 `Claude Code-credentials`，其次 `~/.claude/.credentials.json`，以及 `~/.claude.json` 中的 `oauthAccount`/`userID` 身份键；Antigravity：钥匙串 `gemini`/`antigravity`、`~/.gemini` 令牌文件与编辑器 `state.vscdb` 行）。切换前会先存档当前登录，应用失败时自动回滚。
-- **Claude Code** 的项目/设置/历史在账号间共享，只替换凭据与身份键；重启正在运行的 `claude` 会话即可使用新账号。
-- **Antigravity**：若 App 正在运行，切换前会退出（请先保存工作）、切换后重新打开。存档位于应用数据目录 `tool-accounts/`（文件权限 `0600`），请按工具自身凭据文件对待。
-- **设置**默认打开「通用」，包含登录时启动、语言和软件更新。「Codex」包含额度显示、账号列表行数、自动重置和低额度提醒。Claude Code 和 Antigravity 各有独立标签。切换设置标签不会改变主页选中的客户端。
-- **分工具设置**：Claude Code 设置可控制是否同步凭据文件、配置目录覆盖，并可手填 API 地址/密钥/模型 ID（可选拉取模型列表），保存到 `~/.claude/settings.json` 的 `env`（`ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_MODEL`），留空即移除；Codex 手填的模型 ID 不会被勾选列表覆盖。Antigravity 仅 Google OAuth 登录、无本地端点/模型设置，故不支持手动模型。设置按工具持久化，下次切换即生效。
+- **Claude Code** 使用 Anthropic Messages。模型 ID 可选。保留保存登录和切换账号功能。可保存现有 API 配置，或切回登录账号。默认写入 `~/.claude/settings.json` 的三个环境变量，配置目录可在设置中更改。请新建会话使改动生效。
+- **DeepSeek Harness** 支持 Chat Completions 和 Responses，需填写模型 ID。更新 `~/.dsh/profiles/desktop/cordis.patch.yml` 的 UniSwitch 服务商与默认模型，在 `~/.dsh/.credentials.yaml` 中使用独立密钥引用。YAML 会重新序列化，格式和注释可能变化。必要时重启客户端。
+- **WorkBuddy** 使用相同的两种协议，需填写模型 ID。填写包含版本路径的基础地址，例如 `https://example.com/v1`。切换会更新 `~/.workbuddy/models.json` 中的 UniSwitch 自定义模型，保留其他模型。已有会话可能需要手动选用该模型。
+
+手动配置和密钥保存在应用数据目录的 `client-configurations/`，文件权限为 `0600`。客户端自身也会保存已应用的密钥。Antigravity 已从界面移除，原登录档案保留在本地。
 
 ## 隐私与工程边界
 

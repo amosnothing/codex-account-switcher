@@ -1,7 +1,7 @@
 {
   "name": "UniSwitch",
   "short_name": "UniSwitch",
-  "description": "Manage Codex, Claude Code and Antigravity accounts on macOS, or Codex on Windows.",
+  "description": "Manage Codex, Claude Code, DeepSeek Harness and WorkBuddy configurations on macOS, or Codex on Windows.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

@@ -46,7 +46,7 @@ struct VisualDesignTests {
         draft.key = "visual-fixture-only"
         await draft.fetchModels()?.value
         #expect(draft.canSave && draft.selectedModel.isEmpty)
-        let pages: [(String, AnyView)] = [
+        var pages: [(String, AnyView)] = [
             ("accounts", AnyView(MenuBarPopover(model: model, updater: updater))),
             ("clients", AnyView(ClientDropdown(model: model, canManage: true) { _, _ in })),
             ("manage", AnyView(ManageAccountsView(model: model, onBack: {}))),
@@ -62,6 +62,22 @@ struct VisualDesignTests {
                     })
             ),
         ]
+        for client in [SwitcherClientTool.deepSeek, .workBuddy, .claudeCode] {
+            let form = ClientConfigurationForm(model: model, client: client, editing: nil, onBack: {})
+            pages.append(("\(client.rawValue)-form", AnyView(form)))
+            let preview = AppModel(
+                store: store, codex: VisualClient(), switchService: VisualSwitch(), clientDefaults: defaults)
+            preview.toolAccountService = model.toolAccountService
+            await preview.setLanguage(language)
+            preview.selectedClientTool = client
+            preview.clientConfigurations = ["Personal", "Work"].map { name in
+                ClientConfiguration(
+                    client: client, name: name,
+                    connection: .init(baseURL: "https://example.test/v1", authToken: "fixture", modelID: "model-1"))
+            }
+            preview.appliedClientIDs[client] = preview.clientConfigurations.first?.id
+            pages.append(("\(client.rawValue)-manage", AnyView(ManageAccountsView(model: preview, onBack: {}))))
+        }
         for (name, page) in pages {
             let host = NSHostingController(
                 rootView:

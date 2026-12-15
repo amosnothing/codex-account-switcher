@@ -35,19 +35,19 @@ struct MenuBarPopoverTests {
         let model = reopen()
         #expect(model.selectedClientTool == .codex)
         #expect(model.pinnedClients == Array(SwitcherClientTool.allCases.prefix(3)))
-        #expect(model.clientShortcuts == [.claudeCode, .antigravity])
+        #expect(model.clientShortcuts == [.claudeCode, .deepSeek])
         model.selectedClientTool = .claudeCode
         model.togglePin(.codex)
-        #expect(model.clientShortcuts == [.antigravity])
+        #expect(model.clientShortcuts == [.deepSeek])
         model.togglePin(.codex)
         let restored = reopen()
         #expect(model.selectedClientTool == .claudeCode)
         #expect(restored.selectedClientTool == .codex)
-        #expect(restored.pinnedClients == [.claudeCode, .antigravity, .codex])
-        #expect(restored.clientShortcuts == [.claudeCode, .antigravity])
+        #expect(restored.pinnedClients == [.claudeCode, .deepSeek, .codex])
+        #expect(restored.clientShortcuts == [.claudeCode, .deepSeek])
         for client in restored.pinnedClients { restored.togglePin(client) }
         #expect(reopen().pinnedClients.isEmpty)
-        defaults.set(["unknown", "codex", "codex"], forKey: "pinnedClients")
+        defaults.set(["antigravity", "unknown", "codex", "codex"], forKey: "pinnedClients")
         #expect(reopen().pinnedClients == [.codex])
     }
 
@@ -61,15 +61,49 @@ struct MenuBarPopoverTests {
         model.toolProfiles[.claudeCode] = [ToolAccountProfile(tool: .claudeCode)]
         #expect(model.accountCount(for: .codex) == 2)
         #expect(model.accountCount(for: .claudeCode) == 1)
-        #expect(model.accountCount(for: .antigravity) == 0)
+        #expect(model.accountCount(for: .deepSeek) == 0)
+    }
+
+    @Test func clientProfilesStayScopedWhenSwitchingPages() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "client-switch-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root)
+        let model = AppModel(store: store, codex: LayoutClient(), switchService: LayoutSwitch())
+        let service = ToolAccountService(baseURL: root.appending(path: "store"), homeDirectory: root, keychain: nil)
+        var settings = ToolClientSettings.default
+        settings.claudeConfigDirOverride = root.appending(path: ".claude").path
+        try service.saveClientSettings(settings)
+        model.toolAccountService = service
+        let api = ClaudeManualAPIConfiguration(
+            baseURL: "https://example.test/v1", authToken: "fixture", modelID: "alpha")
+        let deepSeek = ClientConfiguration(client: .deepSeek, name: "One", connection: api)
+        let workBuddy = ClientConfiguration(client: .workBuddy, name: "Two", connection: api)
+        try model.configurationStore.save(deepSeek)
+        try model.configurationStore.save(workBuddy)
+        model.loadToolAccounts()
+        #expect(model.accountCount(for: .deepSeek) == 1)
+        #expect(model.accountCount(for: .workBuddy) == 1)
+        #expect(model.accountCount(for: .codex) == 0)
+        model.selectedClientTool = .deepSeek
+        model.applyConfiguration(deepSeek)
+        #expect(model.appliedClientIDs[.deepSeek] == deepSeek.id)
+        model.selectedClientTool = .workBuddy
+        #expect(model.appliedClientIDs[.workBuddy] == nil)
+        #expect(model.toolNotice == nil)
+        model.applyConfiguration(workBuddy)
+        #expect(model.appliedClientIDs[.workBuddy] == workBuddy.id)
+        model.selectedClientTool = .deepSeek
+        #expect(model.appliedClientIDs[.deepSeek] == deepSeek.id)
+        #expect(model.visibleError == nil)
     }
 
     @Test func settingsSeparateSharedPreferencesFromClientOptions() {
         typealias Section = SettingsView.Section
         #expect(Section.sections(for: nil) == [.general, .updates])
         #expect(Section.sections(for: .codex) == [.codexDisplay, .automation])
+        #expect(Section.sections(for: .workBuddy) == [.clientConfig])
         #expect(Section.sections(for: .claudeCode) == [.claudeCode])
-        #expect(Section.sections(for: .antigravity) == [.antigravity])
+        #expect(Section.sections(for: .deepSeek) == [.clientConfig])
     }
 
     @Test func recoveryDoesNotAddATopBanner() async throws {

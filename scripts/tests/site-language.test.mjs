@@ -70,7 +70,8 @@ test("UniSwitch pages link to fork releases and credit the upstream project", ()
     assert.ok(html.includes(`href="${releases}"`), file);
     assert.doesNotMatch(html, /liuzhao1225\/codex-account-switcher\/releases|href="[^"]+\.(dmg|exe)"/);
     if (route === "" || route === "zh-CN/") {
-      for (const client of ["Codex", "Claude Code", "Antigravity"]) assert.ok(html.includes(client));
+      for (const client of ["Codex", "Claude Code", "DeepSeek Harness", "WorkBuddy"]) assert.ok(html.includes(client));
+      assert.doesNotMatch(html, /Antigravity/);
       assert.ok(html.includes(`href="${releases}/download/v1.0.1/Codex-Account-Switcher-macos-arm64.zip"`));
     }
   }

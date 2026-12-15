@@ -7,7 +7,6 @@ struct MenuBarPopover: View {
     @ObservedObject var updater: AppUpdater
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var page: PopoverPage = .accounts
-    @ViewState private var pendingToolSwitch: ToolAccountProfile?
     @ViewState private var accountListMaxHeight = Self.accountListMaxHeight(on: NSScreen.main)
 
     var body: some View {
@@ -92,25 +91,6 @@ struct MenuBarPopover: View {
                 .padding(.vertical, 8)
                 .background(.regularMaterial)
                 .onAppear { model.loadToolAccounts() }
-                .alert(
-                    pendingToolSwitch?.displayTitle ?? "",
-                    isPresented: Binding(
-                        get: { pendingToolSwitch != nil },
-                        set: { if !$0 { pendingToolSwitch = nil } }
-                    )
-                ) {
-                    Button(model.text("tool_switch")) {
-                        if let profile = pendingToolSwitch {
-                            Task { await model.switchToolAccount(profile) }
-                        }
-                        pendingToolSwitch = nil
-                    }
-                    Button(model.text("cancel"), role: .cancel) { pendingToolSwitch = nil }
-                } message: {
-                    if let profile = pendingToolSwitch {
-                        Text(model.text(profile.tool == .claudeCode ? "claude_restart_hint" : "antigravity_restart_hint"))
-                    }
-                }
             Divider()
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 if model.selectedClientTool == .codex, model.routingTarget == nil,
@@ -171,10 +151,10 @@ struct MenuBarPopover: View {
                 }
             }
 
-            case .claudeCode:
-                toolAccountListSection(.claudeCode)
-            case .antigravity:
-                toolAccountListSection(.antigravity)
+            case .claudeCode, .deepSeek, .workBuddy:
+                ToolAccountsView(model: model, client: model.selectedClientTool)
+                    .id(model.selectedClientTool)
+                    .disabled(updater.isInstalling)
             }
 
             if let version = updater.availableVersion {
@@ -229,76 +209,6 @@ struct MenuBarPopover: View {
     private static func accountListMaxHeight(on screen: NSScreen?) -> CGFloat? {
         // Leave space for the footer, update banner, and status messages.
         screen.map { $0.visibleFrame.height * 0.68 }
-    }
-
-    /// Claude Code / Antigravity account list in the popover, mirroring the
-    /// Codex list: tap a row to switch (active row closes the popover),
-    /// save-current below. Deletion lives in Manage Accounts, like Codex.
-    @ViewBuilder
-    private func toolAccountListSection(_ tool: ExternalTool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let notice = model.toolNotice {
-                Text(notice)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-            }
-            if let live = model.toolLiveIdentities[tool] {
-                Label("\(model.text("tool_current")): \(live)", systemImage: "person.crop.circle.badge.checkmark")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-            }
-            let profiles = model.toolProfiles[tool] ?? []
-            if profiles.isEmpty {
-                Label(model.text("tool_no_saved"), systemImage: "person.crop.circle.badge.plus")
-                    .font(SwitcherDesign.body)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(profiles) { profile in
-                        ToolAccountRowView(
-                            profile: profile,
-                            isActive: model.toolActiveProfileIDs[tool] == profile.id,
-                            switchTitle: model.text("tool_switch"),
-                            deleteTitle: model.text("tool_delete"),
-                            activeTitle: model.text("tool_active"),
-                            showsDelete: false,
-                            onSwitch: {
-                                if model.toolActiveProfileIDs[tool] == profile.id {
-                                    NSApp.keyWindow?.close()
-                                } else {
-                                    pendingToolSwitch = profile
-                                }
-                            },
-                            onDelete: {}
-                        )
-                    }
-                }
-                .padding(.horizontal, 12)
-            }
-            Button {
-                Task { await model.saveCurrentToolAccount(tool) }
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "arrow.down.to.line.compact")
-                    Text(model.text("tool_save_current"))
-                    Spacer()
-                    if model.isToolBusy { ProgressView().controlSize(.small) }
-                }
-                .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 8)
-                .frame(height: 34)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(QuietButtonStyle())
-            .disabled(model.isToolBusy || model.isMutating || updater.isInstalling)
-            .padding(.horizontal, 12)
-        }
-        .padding(.vertical, 14)
     }
 
     private func accountList(_ accounts: [AccountProfile], now: Date) -> some View {

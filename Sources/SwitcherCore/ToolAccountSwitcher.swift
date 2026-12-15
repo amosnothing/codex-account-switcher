@@ -103,13 +103,12 @@ private struct ToolAccountRegistry: Codable, Equatable {
     var activeByTool: [String: UUID] = [:]
 }
 
-/// Every client this app can switch accounts for. Codex is the original;
-/// Claude Code and Antigravity get the same first-class treatment (own
-/// account list in the popover/manage pages, own settings section).
+/// Visible clients. ExternalTool remains unchanged for legacy login archives.
 public enum SwitcherClientTool: String, Codable, CaseIterable, Identifiable, Sendable {
     case codex
     case claudeCode
-    case antigravity
+    case deepSeek
+    case workBuddy
 
     public var id: String { rawValue }
 
@@ -117,7 +116,8 @@ public enum SwitcherClientTool: String, Codable, CaseIterable, Identifiable, Sen
         switch self {
         case .codex: return "Codex"
         case .claudeCode: return "Claude Code"
-        case .antigravity: return "Antigravity"
+        case .deepSeek: return "DeepSeek Harness"
+        case .workBuddy: return "WorkBuddy"
         }
     }
 
@@ -125,21 +125,20 @@ public enum SwitcherClientTool: String, Codable, CaseIterable, Identifiable, Sen
         switch self {
         case .codex: return "terminal"
         case .claudeCode: return "sparkles"
-        case .antigravity: return "rocket"
+        case .deepSeek: return "brain"
+        case .workBuddy: return "briefcase"
         }
     }
 
     public var externalTool: ExternalTool? {
         switch self {
-        case .codex: return nil
+        case .codex, .deepSeek, .workBuddy: return nil
         case .claudeCode: return .claudeCode
-        case .antigravity: return .antigravity
         }
     }
 }
 
-/// Per-tool settings for Claude Code / Antigravity, shown in their own
-/// Settings sections and applied by the switcher (not just stored).
+/// Retain legacy Antigravity preferences when updating Claude settings.
 public struct ToolClientSettings: Codable, Equatable, Sendable {
     /// Also write `~/.claude/.credentials.json` on switch (default on).
     /// Turn off to switch only the Keychain entry on macOS.
@@ -169,8 +168,7 @@ public struct ToolClientSettings: Codable, Equatable, Sendable {
 /// Manual API override for Claude Code, persisted in the `env` block of
 /// `~/.claude/settings.json` (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN /
 /// ANTHROPIC_MODEL) — the same mechanism Claude Code itself documents.
-/// Empty fields remove the corresponding env key. Antigravity has no
-/// equivalent public setting, so manual endpoints/models are Codex/Claude only.
+/// Empty fields remove the corresponding env key.
 public struct ClaudeManualAPIConfiguration: Codable, Equatable, Sendable {
     public var baseURL: String = ""
     public var authToken: String = ""
@@ -302,6 +300,7 @@ public final class ToolAccountService: @unchecked Sendable {
             }
             object = parsed
         }
+        guard object["env"] == nil || object["env"] is [String: Any] else { throw ToolAccountError.corruptedStore }
         var env = object["env"] as? [String: Any] ?? [:]
         let envKeys: [(key: String, field: KeyPath<ClaudeManualAPIConfiguration, String>)] = [
             ("ANTHROPIC_BASE_URL", \ClaudeManualAPIConfiguration.baseURL),

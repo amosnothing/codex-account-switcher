@@ -1,5 +1,5 @@
 {
-  "originHash" : "8e633fb284324dcd7fe6eb4c6b2a103c17e2a75a1f9ab3eaa2236727585bd2cc",
+  "originHash" : "3e34bf1d67cce8e36432c449598c30b8132abf9a8d32568521965e318b885986",
   "pins" : [
     {
       "identity" : "sparkle",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "ac2def288cbff5cfc7df3ffef6abdf45b72bcb0a",
         "version" : "2.9.6"
+      }
+    },
+    {
+      "identity" : "yams",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jpsim/Yams.git",
+      "state" : {
+        "revision" : "a2bfbce1e81b25c497111762e8082d1062c9cee0",
+        "version" : "6.3.0"
       }
     }
   ],

@@ -7,14 +7,6 @@ struct SettingsView: View {
     let onBack: () -> Void
     @ViewState private var settingsClient: SwitcherClientTool?
     @ViewState private var claudeDirDraft = ""
-    @ViewState private var geminiDirDraft = ""
-    @ViewState private var claudeManualBaseURL = ""
-    @ViewState private var claudeManualToken = ""
-    @ViewState private var claudeManualModel = ""
-    @ViewState private var claudeFetchedModels: [String] = []
-    @ViewState private var claudeFetchError: String?
-    @ViewState private var isFetchingClaudeModels = false
-    @ViewState private var didLoadClaudeManual = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,14 +30,14 @@ struct SettingsView: View {
     }
 
     enum Section: Hashable {
-        case general, updates, codexDisplay, automation, claudeCode, antigravity
+        case general, updates, codexDisplay, automation, claudeCode, clientConfig
 
         static func sections(for client: SwitcherClientTool?) -> [Section] {
             switch client {
             case nil: return [.general, .updates]
             case .codex: return [.codexDisplay, .automation]
             case .claudeCode: return [.claudeCode]
-            case .antigravity: return [.antigravity]
+            case .deepSeek, .workBuddy: return [.clientConfig]
             }
         }
     }
@@ -105,7 +97,8 @@ struct SettingsView: View {
                     case .codexDisplay: codexDisplaySettings
                     case .automation: automationSettings
                     case .claudeCode: claudeToolSettings
-                    case .antigravity: antigravityToolSettings
+                    case .clientConfig:
+                        if let settingsClient { clientConfigurationSettings(settingsClient) }
                     }
                 }
             }
@@ -117,147 +110,64 @@ struct SettingsView: View {
 
     private var claudeToolSettings: some View {
         VStack(spacing: 0) {
-                sectionLabel("settings_claude_code")
-                VStack(spacing: 0) {
-                    settingRow("tool_mirror_credentials_file") {
-                        settingSwitch(
-                            "tool_mirror_credentials_file",
-                            isOn: Binding(
-                                get: { model.toolClientSettings.claudeMirrorCredentialsFile },
-                                set: { model.setClaudeMirrorCredentialsFile($0) }
-                            ))
-                    }
-                    Text(model.text("tool_mirror_hint"))
-                        .foregroundStyle(.secondary)
-                        .modifier(SettingsDetail())
-                    rowDivider
-                    settingRow("tool_config_dir") {
-                        Text(model.resolvedClaudeConfigDirPath)
-                            .font(.system(size: 11).monospaced())
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(model.text("tool_config_dir_hint"))
-                            .foregroundStyle(.secondary)
-                        TextField(model.text("tool_dir_override_placeholder"), text: $claudeDirDraft)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { model.setClaudeConfigDirOverride(claudeDirDraft) }
-                            .onAppear { claudeDirDraft = model.toolClientSettings.claudeConfigDirOverride }
-                    }
-                    .modifier(SettingsDetail())
-                    rowDivider
-                    settingRow("tool_current") {
-                        Text(model.toolLiveIdentities[.claudeCode] ?? "—")
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    rowDivider
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(model.text("tool_claude_manual_hint"))
-                            .foregroundStyle(.secondary)
-                        FormField(title: model.text("api_base_url")) {
-                            TextField(model.text("api_base_url"), text: $claudeManualBaseURL)
-                                .accessibilityLabel(model.text("api_base_url"))
-                        }
-                        FormField(title: model.text("api_key")) {
-                            SecureField(model.text("api_key"), text: $claudeManualToken)
-                                .accessibilityLabel(model.text("api_key"))
-                        }
-                        HStack(spacing: 8) {
-                            Button {
-                                Task { await fetchClaudeModels() }
-                            } label: {
-                                Label(
-                                    isFetchingClaudeModels ? model.text("fetching_models") : model.text("fetch_models"),
-                                    systemImage: "arrow.down.circle")
-                            }
-                            .disabled(
-                                claudeManualBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    || claudeManualToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    || isFetchingClaudeModels)
-                            Spacer(minLength: 0)
-                            Button(model.text("tool_claude_manual_clear")) { clearClaudeManual() }
-                                .buttonStyle(.borderless)
-                        }
-                        if !claudeFetchedModels.isEmpty {
-                            Picker(model.text("available_models"), selection: $claudeManualModel) {
-                                Text(model.text("manual_model_id_placeholder")).tag("")
-                                ForEach(claudeFetchedModels, id: \.self) { id in
-                                    Text(verbatim: id).tag(id)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                        }
-                        if let claudeFetchError {
-                            Text(claudeFetchError).foregroundStyle(.red)
-                        }
-                        FormField(title: model.text("manual_model_id")) {
-                            TextField(model.text("manual_model_id_placeholder"), text: $claudeManualModel)
-                                .accessibilityLabel(model.text("manual_model_id"))
-                        }
-                        if !claudeManualModel.isEmpty && !ManualAPIConfiguration.validModelID(claudeManualModel) {
-                            Text(model.text("invalid_model_id")).foregroundStyle(.red)
-                        }
-                        Button(model.text("tool_claude_manual_save")) { saveClaudeManual() }
-                            .buttonStyle(.bordered)
-                            .disabled(
-                                !claudeManualModel.isEmpty
-                                    && !ManualAPIConfiguration.validModelID(claudeManualModel))
-                    }
-                    .modifier(SettingsDetail())
-                    .onAppear { loadClaudeManualDrafts() }
+            sectionLabel("settings_claude_code")
+            VStack(spacing: 0) {
+                settingRow("tool_mirror_credentials_file") {
+                    settingSwitch(
+                        "tool_mirror_credentials_file",
+                        isOn: Binding(
+                            get: { model.toolClientSettings.claudeMirrorCredentialsFile },
+                            set: { model.setClaudeMirrorCredentialsFile($0) }
+                        ))
                 }
-                .modifier(SurfaceCard())
-                .padding(.horizontal, 12)
+                Text(model.text("tool_mirror_hint"))
+                    .foregroundStyle(.secondary)
+                    .modifier(SettingsDetail())
+                rowDivider
+                settingRow("tool_config_dir") {
+                    Text(model.resolvedClaudeConfigDirPath)
+                        .font(.system(size: 11).monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.text("tool_config_dir_hint"))
+                        .foregroundStyle(.secondary)
+                    TextField(model.text("tool_dir_override_placeholder"), text: $claudeDirDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { model.setClaudeConfigDirOverride(claudeDirDraft) }
+                        .onAppear { claudeDirDraft = model.toolClientSettings.claudeConfigDirOverride }
+                }
+                .modifier(SettingsDetail())
+                rowDivider
+                settingRow("tool_current") {
+                    Text(model.toolLiveIdentities[.claudeCode] ?? "—")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .modifier(SurfaceCard())
+            .padding(.horizontal, 12)
+            clientConfigurationSettings(.claudeCode)
         }
     }
 
-    private var antigravityToolSettings: some View {
-        VStack(spacing: 0) {
-                sectionLabel("settings_antigravity")
-                VStack(spacing: 0) {
-                    settingRow("tool_reopen_antigravity") {
-                        settingSwitch(
-                            "tool_reopen_antigravity",
-                            isOn: Binding(
-                                get: { model.toolClientSettings.antigravityReopenAfterSwitch },
-                                set: { model.setAntigravityReopenAfterSwitch($0) }
-                            ))
-                    }
-                    Text(model.text("tool_reopen_hint"))
-                        .foregroundStyle(.secondary)
-                        .modifier(SettingsDetail())
-                    rowDivider
-                    settingRow("tool_gemini_dir") {
-                        Text(model.resolvedGeminiDirPath)
-                            .font(.system(size: 11).monospaced())
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(model.text("tool_gemini_dir_hint"))
-                            .foregroundStyle(.secondary)
-                        TextField(model.text("tool_dir_override_placeholder"), text: $geminiDirDraft)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { model.setAntigravityGeminiDirOverride(geminiDirDraft) }
-                            .onAppear { geminiDirDraft = model.toolClientSettings.antigravityGeminiDirOverride }
-                    }
-                    .modifier(SettingsDetail())
-                    rowDivider
-                    settingRow("tool_current") {
-                        Text(model.toolLiveIdentities[.antigravity] ?? "—")
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    rowDivider
-                    Text(model.text("tool_manual_model_unavailable"))
-                        .foregroundStyle(.secondary)
-                        .modifier(SettingsDetail())
+    private func clientConfigurationSettings(_ client: SwitcherClientTool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionLabel("manual_accounts_section")
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.text("client_manage_hint"))
+                Text(model.configurationStore.path(for: client))
+                    .font(.caption.monospaced()).textSelection(.enabled)
+                Text(model.text(client.applyHint)).foregroundStyle(.secondary)
+                if client == .claudeCode && !model.claudeManualAPIConfiguration.isEmpty {
+                    Button(model.text("client_use_login")) { model.clearClaudeOverride() }
                 }
-                .modifier(SurfaceCard())
-                .padding(.horizontal, 12)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .modifier(SurfaceCard())
+            .padding(.horizontal, 12)
         }
     }
 
@@ -463,49 +373,6 @@ struct SettingsView: View {
                     .padding(.horizontal, 12)
                 }
     }
-
-    private func loadClaudeManualDrafts() {
-        guard !didLoadClaudeManual else { return }
-        didLoadClaudeManual = true
-        claudeManualBaseURL = model.claudeManualAPIConfiguration.baseURL
-        claudeManualToken = model.claudeManualAPIConfiguration.authToken
-        claudeManualModel = model.claudeManualAPIConfiguration.modelID
-    }
-
-    private func saveClaudeManual() {
-        model.saveClaudeManualAPIConfiguration(ClaudeManualAPIConfiguration(
-            baseURL: claudeManualBaseURL, authToken: claudeManualToken, modelID: claudeManualModel))
-        didLoadClaudeManual = false
-        loadClaudeManualDrafts()
-    }
-
-    private func clearClaudeManual() {
-        claudeManualBaseURL = ""
-        claudeManualToken = ""
-        claudeManualModel = ""
-        claudeFetchedModels = []
-        claudeFetchError = nil
-        model.saveClaudeManualAPIConfiguration(ClaudeManualAPIConfiguration())
-    }
-
-    private func fetchClaudeModels() async {
-        isFetchingClaudeModels = true
-        claudeFetchError = nil
-        defer { isFetchingClaudeModels = false }
-        do {
-            let models = try await ModelListClient().fetchModels(
-                domain: claudeManualBaseURL, key: claudeManualToken)
-            claudeFetchedModels = models
-            if claudeManualModel.isEmpty, let first = models.first {
-                claudeManualModel = first
-            }
-        } catch let error as ModelListError {
-            claudeFetchError = error.message(language: model.settings.language)
-        } catch {
-            claudeFetchError = error.localizedDescription
-        }
-    }
-
 
     private var rowDivider: some View {
         Divider().padding(.horizontal, SwitcherDesign.inset)

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>UniSwitch · Mac 与 Windows 多账号管理工具</title>
-    <meta name="description" content="在 Mac 菜单栏切换 Codex、Claude Code 和 Antigravity 账号，在 Windows 系统托盘管理 Codex 账号。">
+    <meta name="description" content="在 Mac 菜单栏切换 Codex、Claude Code、DeepSeek Harness 和 WorkBuddy 配置，在 Windows 系统托盘管理 Codex 账号。">
     <meta name="author" content="amosnothing">
     <meta name="application-name" content="UniSwitch">
     <meta name="color-scheme" content="light dark">
@@ -18,13 +18,13 @@
     <meta property="og:site_name" content="UniSwitch">
     <meta property="og:locale" content="zh_CN">
     <meta property="og:title" content="UniSwitch · Mac 与 Windows 多账号管理工具">
-    <meta property="og:description" content="在 Mac 菜单栏切换 Codex、Claude Code 和 Antigravity 账号，在 Windows 系统托盘管理 Codex 账号。">
+    <meta property="og:description" content="在 Mac 菜单栏切换 Codex、Claude Code、DeepSeek Harness 和 WorkBuddy 配置，在 Windows 系统托盘管理 Codex 账号。">
     <meta property="og:url" content="https://amosnothing.github.io/codex-account-switcher/zh-CN/">
     <meta property="og:image" content="https://amosnothing.github.io/codex-account-switcher/assets/uniswitch.png">
     <meta property="og:image:alt" content="UniSwitch">
     <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="UniSwitch · Mac 与 Windows 多账号管理工具">
-    <meta name="twitter:description" content="在 Mac 菜单栏切换 Codex、Claude Code 和 Antigravity 账号，在 Windows 系统托盘管理 Codex 账号。">
+    <meta name="twitter:description" content="在 Mac 菜单栏切换 Codex、Claude Code、DeepSeek Harness 和 WorkBuddy 配置，在 Windows 系统托盘管理 Codex 账号。">
     <meta name="twitter:image" content="https://amosnothing.github.io/codex-account-switcher/assets/uniswitch.png">
     <link rel="stylesheet" href="../styles.css?v=uniswitch">
     <script src="../app.js?v=20260927-language" defer></script>
@@ -34,7 +34,7 @@
         "@type": "SoftwareApplication",
         "name": "UniSwitch",
         "url": "https://amosnothing.github.io/codex-account-switcher/zh-CN/",
-        "description": "在 Mac 菜单栏切换 Codex、Claude Code 和 Antigravity 账号，在 Windows 系统托盘管理 Codex 账号。",
+        "description": "在 Mac 菜单栏切换 Codex、Claude Code、DeepSeek Harness 和 WorkBuddy 配置，在 Windows 系统托盘管理 Codex 账号。",
         "inLanguage": "zh-CN",
         "publisher": {
           "@type": "Person",
@@ -84,12 +84,12 @@
           <div class="hero-copy">
             <p class="eyebrow">开源工具 · macOS 与 Windows</p>
             <h1 class="hero-title">UniSwitch</h1>
-            <p class="hero-summary">在 Mac 菜单栏切换 Codex、Claude Code 和 Antigravity 账号，在 Windows 系统托盘管理 Codex 账号。</p>
+            <p class="hero-summary">在 Mac 菜单栏切换 Codex、Claude Code、DeepSeek Harness 和 WorkBuddy 配置，在 Windows 系统托盘管理 Codex 账号。</p>
             <div class="hero-actions">
               <a class="button" href="https://github.com/amosnothing/codex-account-switcher/releases/download/v1.0.1/Codex-Account-Switcher-macos-arm64.zip">下载 Mac 版 ZIP</a>
               <a class="button button-secondary" href="https://github.com/amosnothing/codex-account-switcher/blob/main/README.zh-CN.md#本地开发">从源码构建</a>
             </div>
-            <p class="release-note">macOS 14+ · Apple Silicon。v1.0.1 沿用旧名称，仅支持 Codex。三客户端版本请从源码构建。</p>
+            <p class="release-note">macOS 14+ · Apple Silicon。v1.0.1 沿用旧名称，仅支持 Codex。四客户端版本请从源码构建。</p>
           </div>
           <div class="hero-visual">
             <img class="uniswitch-icon" src="../assets/uniswitch.png" width="512" height="512" alt="" fetchpriority="high">
@@ -100,14 +100,14 @@
         <div class="section-shell">
           <div class="workflow-intro">
             <p class="eyebrow">macOS · 源码版</p>
-            <h2>三个客户端，独立设置</h2>
+            <h2>四个客户端，独立设置</h2>
             <p>在菜单栏选择客户端。语言、登录时启动和更新放在「通用」，每个客户端单独管理账号和专属配置。</p>
             <div class="hero-actions"><a href="../zh-CN/guides/codex-multiple-accounts/">查看使用指南 →</a></div>
           </div>
           <ol class="sequence-list">
             <li><h3>Codex</h3><p>查看每周和 5 小时剩余额度，确认后切换登录账号。Mac 还支持保存 API 服务、手填或拉取模型 ID，以及在本地路由 Responses 和 Chat Completions 请求。</p></li>
-            <li><h3>Claude Code</h3><p>保存当前登录，切换身份时保留项目和历史记录。在 Claude Code 设置中指定配置目录、API 地址、密钥和模型。</p></li>
-            <li><h3>Antigravity</h3><p>保存 Google 登录，按需开启切换后自动重启。切换前请先保存工作。此客户端不支持手动配置模型。</p></li>
+            <li><h3>Claude Code</h3><p>保存登录账号或多套 API 配置。切换后新建会话，保留原有项目和历史记录。</p></li>
+            <li><h3>DeepSeek Harness / WorkBuddy</h3><p>切换 DeepSeek Harness 桌面端默认模型或 WorkBuddy 自定义模型。支持 Chat Completions 和 Responses。</p></li>
           </ol>
         </div>
       </section>
@@ -115,7 +115,7 @@
         <div class="faq-shell section-shell">
           <div class="faq-intro"><h2>安装前须知</h2></div>
           <div class="faq-list">
-            <details><summary>应该选哪个版本？</summary><p>macOS 14+ · Apple Silicon。v1.0.1 沿用旧名称，仅支持 Codex。三客户端版本请从源码构建。 <a href="https://github.com/amosnothing/codex-account-switcher/releases/download/v1.0.1/Codex-Account-Switcher-macos-arm64.zip.sha256">ZIP 校验文件</a></p></details>
+            <details><summary>应该选哪个版本？</summary><p>macOS 14+ · Apple Silicon。v1.0.1 沿用旧名称，仅支持 Codex。四客户端版本请从源码构建。 <a href="https://github.com/amosnothing/codex-account-switcher/releases/download/v1.0.1/Codex-Account-Switcher-macos-arm64.zip.sha256">ZIP 校验文件</a></p></details>
             <details><summary>Windows 可以用吗？</summary><p>Windows 源码支持 Codex 多账号。v1.0.1 未提供 Windows 安装包。 <a href="https://github.com/amosnothing/codex-account-switcher/blob/main/windows/README.md">Windows 构建说明</a></p></details>
             <details><summary>账号数据保存在哪里？</summary><p>账号配置保存在本机。登录、额度查询和 API 请求会连接相应的服务。 <a href="privacy/">隐私说明</a></p></details>
             <details><summary>谁在维护 UniSwitch？</summary><p>UniSwitch 是 <a href="../zh-CN/about/creator/">刘朝 Zhao Liu（liuzhao1225）</a> 原作 <a href="https://github.com/liuzhao1225/codex-account-switcher">Codex Account Switcher</a> 的独立 Fork，由 <a href="https://github.com/amosnothing/codex-account-switcher">amosnothing</a> 维护。</p></details>
@@ -125,7 +125,7 @@
       <section class="download-section section-space" id="download">
         <div class="download-shell section-shell">
           <h2>获取 UniSwitch</h2>
-          <p class="download-summary">macOS 14+ · Apple Silicon。v1.0.1 沿用旧名称，仅支持 Codex。三客户端版本请从源码构建。</p>
+          <p class="download-summary">macOS 14+ · Apple Silicon。v1.0.1 沿用旧名称，仅支持 Codex。四客户端版本请从源码构建。</p>
           <div class="download-actions">
             <a class="button" href="https://github.com/amosnothing/codex-account-switcher/releases/download/v1.0.1/Codex-Account-Switcher-macos-arm64.zip">下载 Mac 版 ZIP</a>
               <a class="button button-secondary" href="https://github.com/amosnothing/codex-account-switcher/blob/main/README.zh-CN.md#本地开发">从源码构建</a>
