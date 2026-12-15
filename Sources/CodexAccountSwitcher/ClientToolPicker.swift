@@ -1,21 +1,153 @@
 import SwiftUI
 import SwitcherCore
 
-/// The popover and Manage Accounts share the selected client. Settings browses independently.
-struct ClientToolPicker: View {
-    @ObservedObject var model: AppModel
+struct ClientIcon: View {
+    let client: SwitcherClientTool
 
     var body: some View {
-        Picker(model.text("client_tool"), selection: $model.selectedClientTool) {
-            ForEach(SwitcherClientTool.allCases) { tool in
-                Label(tool.displayName, systemImage: tool.systemImage)
-                    .tag(tool)
+        symbol
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 23, height: 23)
+            .background(color.gradient, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var symbol: some View {
+        switch client {
+        case .codex: Image(systemName: "terminal")
+        case .claudeCode: Image(systemName: "sun.max.fill")
+        case .antigravity: Text(verbatim: "A")
+        }
+    }
+
+    private var color: Color {
+        switch client {
+        case .codex: .teal
+        case .claudeCode: .orange
+        case .antigravity: .indigo
+        }
+    }
+}
+
+struct ClientToolPicker: View {
+    @ObservedObject var model: AppModel
+    let onManage: (() -> Void)?
+    @ViewState private var isOpen = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button {
+                isOpen.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    ClientIcon(client: model.selectedClientTool)
+                    Text(model.selectedClientTool.displayName).font(.headline).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(5)
+            }
+            .buttonStyle(QuietButtonStyle())
+            .help(model.text("client_tool"))
+            .popover(isPresented: $isOpen, arrowEdge: .top) {
+                ClientDropdown(model: model, canManage: onManage != nil) { client, manage in
+                    isOpen = false
+                    model.selectedClientTool = client
+                    if manage { onManage?() }
+                }
+            }
+            let count = model.accountCount(for: model.selectedClientTool)
+            Text(count.formatted())
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color.primary.opacity(0.05), in: Capsule())
+                .accessibilityLabel(model.text("accounts") + ": " + count.formatted())
+            Spacer(minLength: 4)
+            ForEach(model.clientShortcuts) { client in
+                Button {
+                    model.selectedClientTool = client
+                } label: {
+                    ClientIcon(client: client).padding(5)
+                }
+                .buttonStyle(QuietButtonStyle())
+                .accessibilityLabel(client.displayName)
+                .help(client.displayName)
             }
         }
-        .labelsHidden()
-        .pickerStyle(.segmented)
-        .controlSize(.regular)
-        .accessibilityLabel(model.text("client_tool"))
+        .disabled(model.isAddingAccount || model.isToolBusy || model.isMutating || model.isRoutingBusy)
+    }
+}
+
+struct ClientDropdown: View {
+    @ObservedObject var model: AppModel
+    let canManage: Bool
+    let select: (SwitcherClientTool, Bool) -> Void
+    @ViewState private var query = ""
+
+    static func matches(_ query: String) -> [SwitcherClientTool] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SwitcherClientTool.allCases.filter {
+            term.isEmpty || $0.displayName.localizedCaseInsensitiveContains(term)
+        }
+    }
+
+    var body: some View {
+        let clients = Self.matches(query)
+        VStack(spacing: 8) {
+            TextField(model.text("search_clients"), text: $query)
+                .textFieldStyle(.roundedBorder)
+            if clients.isEmpty {
+                Text(model.text("no_matching_clients")).foregroundStyle(.secondary).padding()
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        group("configured_clients", clients.filter { model.accountCount(for: $0) > 0 })
+                        group("more_clients", clients.filter { model.accountCount(for: $0) == 0 })
+                    }
+                }
+                .frame(maxHeight: 300)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(width: 260)
+    }
+
+    @ViewBuilder
+    private func group(_ title: String, _ clients: [SwitcherClientTool]) -> some View {
+        if !clients.isEmpty {
+            Text(model.text(title)).font(.caption).foregroundStyle(.secondary).padding(5)
+            ForEach(clients) { client in
+                let count = model.accountCount(for: client)
+                HStack(spacing: 2) {
+                    Button {
+                        select(client, false)
+                    } label: {
+                        HStack(spacing: 8) {
+                            ClientIcon(client: client)
+                            Text(client.displayName)
+                            Spacer()
+                            if count > 0 { Text(count.formatted()).foregroundStyle(.secondary) }
+                            if client == model.selectedClientTool { Image(systemName: "checkmark") }
+                        }
+                        .padding(5)
+                    }
+                    .accessibilityAddTraits(client == model.selectedClientTool ? .isSelected : [])
+                    if count == 0 && canManage {
+                        Button {
+                            select(client, true)
+                        } label: {
+                            Image(systemName: "plus").frame(width: 28, height: 28)
+                        }
+                        .accessibilityLabel(model.text("manage") + " " + client.displayName)
+                        .help(model.text("manage"))
+                    }
+                }
+                .buttonStyle(QuietButtonStyle())
+            }
+        }
     }
 }
 

@@ -19,24 +19,14 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             PopoverHeader(
-                title: model.text("settings"),
+                title: settingsClient?.displayName ?? model.text("settings"),
                 backTitle: model.text("back"),
-                onBack: onBack
+                onBack: {
+                    if settingsClient == nil { onBack() } else { settingsClient = nil }
+                }
             )
             Divider()
 
-            Picker(model.text("settings"), selection: $settingsClient) {
-                Text(model.text("settings_general")).tag(nil as SwitcherClientTool?)
-                ForEach(SwitcherClientTool.allCases) { tool in
-                    Text(tool.displayName).tag(Optional(tool))
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .controlSize(.regular)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            Divider()
             toolSettingsContent
         }
         .background(SwitcherDesign.canvas)
@@ -60,9 +50,54 @@ struct SettingsView: View {
         }
     }
 
+    private var clientList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionLabel("client_settings")
+            VStack(spacing: 2) {
+                ForEach(SwitcherClientTool.allCases) { client in
+                    let pinned = model.pinnedClients.contains(client)
+                    let pinTitle = model.format(pinned ? "unpin_client" : "pin_client", client.displayName)
+                    HStack(spacing: 4) {
+                        Button {
+                            model.togglePin(client)
+                        } label: {
+                            Image(systemName: pinned ? "pin.fill" : "pin")
+                                .foregroundStyle(pinned ? SwitcherDesign.accent : .secondary)
+                                .frame(width: 28, height: 30)
+                        }
+                        .accessibilityLabel(pinTitle)
+                        .help(pinTitle)
+                        .disabled(!pinned && model.pinnedClients.count >= AppModel.pinLimit)
+                        Button {
+                            settingsClient = client
+                        } label: {
+                            HStack(spacing: 9) {
+                                ClientIcon(client: client)
+                                Text(client.displayName)
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                            }
+                            .padding(6)
+                        }
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                }
+            }
+            .padding(5)
+            .modifier(SurfaceCard())
+            .padding(.horizontal, SwitcherDesign.inset)
+            Text(model.text("client_pin_hint"))
+                .font(SwitcherDesign.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, SwitcherDesign.inset)
+                .padding(.top, 6)
+        }
+    }
+
     private var toolSettingsContent: some View {
         ScrollView {
             VStack(spacing: 0) {
+                if settingsClient == nil { clientList }
                 ForEach(Section.sections(for: settingsClient), id: \.self) { section in
                     switch section {
                     case .general: generalSettings

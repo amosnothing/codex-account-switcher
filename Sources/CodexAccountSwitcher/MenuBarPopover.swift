@@ -87,10 +87,10 @@ struct MenuBarPopover: View {
 
     private var accountPage: some View {
         VStack(spacing: 0) {
-            accountHeader
-            ClientToolPicker(model: model)
+            ClientToolPicker(model: model) { page = .manageAccounts }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                .background(.regularMaterial)
                 .onAppear { model.loadToolAccounts() }
                 .alert(
                     pendingToolSwitch?.displayTitle ?? "",
@@ -112,6 +112,18 @@ struct MenuBarPopover: View {
                     }
                 }
             Divider()
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                if model.selectedClientTool == .codex, model.routingTarget == nil,
+                    let account = model.accounts.first(where: { $0.id == model.activeAccountID }),
+                    model.canRedeemReset(for: account.id, at: context.date)
+                {
+                    Button(model.text("redeem_reset")) { page = .confirmReset(account) }
+                        .controlSize(.small)
+                        .padding(.vertical, 6)
+                        .disabled(
+                            model.isMutating || model.isAddingAccount || model.isRoutingBusy || updater.isInstalling)
+                }
+            }
             if model.selectedClientTool == .codex, let target = model.routingTarget {
                 StatusNotice(text: model.format("routing_active", target.preferredTitle))
             }
@@ -214,49 +226,9 @@ struct MenuBarPopover: View {
         }
     }
 
-    private var accountHeader: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "person.2.crop.square.stack")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(SwitcherDesign.accent)
-                .accessibilityHidden(true)
-            Text("UniSwitch")
-                .font(.system(size: 12, weight: .semibold))
-            Spacer()
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-                if model.routingTarget == nil,
-                   let account = model.accounts.first(where: { $0.id == model.activeAccountID }),
-                   model.canRedeemReset(for: account.id, at: context.date) {
-                    Button(model.text("redeem_reset")) { page = .confirmReset(account) }
-                        .controlSize(.small)
-                        .disabled(model.isMutating || model.isAddingAccount || model.isRoutingBusy || updater.isInstalling)
-                }
-            }
-            .fixedSize()
-            Text(headerAccountCount.formatted())
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Color.primary.opacity(0.05), in: Capsule())
-                .accessibilityLabel(model.text("accounts") + ": " + headerAccountCount.formatted())
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 14)
-        .background(.regularMaterial)
-        .overlay(alignment: .bottom) { Divider() }
-    }
-
     private static func accountListMaxHeight(on screen: NSScreen?) -> CGFloat? {
         // Leave space for the footer, update banner, and status messages.
         screen.map { $0.visibleFrame.height * 0.68 }
-    }
-
-    private var headerAccountCount: Int {
-        switch model.selectedClientTool {
-        case .codex: return model.accounts.count
-        case .claudeCode: return model.toolProfiles[.claudeCode]?.count ?? 0
-        case .antigravity: return model.toolProfiles[.antigravity]?.count ?? 0
-        }
     }
 
     /// Claude Code / Antigravity account list in the popover, mirroring the

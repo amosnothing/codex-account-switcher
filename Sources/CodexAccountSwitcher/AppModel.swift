@@ -47,12 +47,33 @@ final class AppModel: AccountController, @MainActor ObservableObject {
     @Published var toolNotice: String?
     @Published var isToolBusy = false
     var toolAccountService: ToolAccountService?
-    /// The client tool whose accounts/settings are currently shown
-    /// everywhere (menu-bar popover, Manage Accounts, Settings). Persisted
-    /// so the app reopens on the tool the user last worked with.
+    // Account pages share this selection. Settings has its own navigation.
+    private let clientDefaults: UserDefaults
     @Published var selectedClientTool: SwitcherClientTool = .codex {
-        didSet { UserDefaults.standard.set(selectedClientTool.rawValue, forKey: "selectedClientTool") }
+        didSet { clientDefaults.set(selectedClientTool.rawValue, forKey: "selectedClientTool") }
     }
+    static let pinLimit = 3
+    @Published private(set) var pinnedClients: [SwitcherClientTool] {
+        didSet { clientDefaults.set(pinnedClients.map(\.rawValue), forKey: "pinnedClients") }
+    }
+
+    var clientShortcuts: [SwitcherClientTool] {
+        pinnedClients.filter { $0 != selectedClientTool }
+    }
+
+    func togglePin(_ client: SwitcherClientTool) {
+        if pinnedClients.contains(client) {
+            pinnedClients.removeAll { $0 == client }
+        } else if pinnedClients.count < Self.pinLimit {
+            pinnedClients.append(client)
+        }
+    }
+
+    func accountCount(for client: SwitcherClientTool) -> Int {
+        guard let tool = client.externalTool else { return accounts.count }
+        return toolProfiles[tool]?.count ?? 0
+    }
+
     @Published var toolClientSettings: ToolClientSettings = .default
     @Published var claudeManualAPIConfiguration: ClaudeManualAPIConfiguration = .init()
     private var routing: LocalRoutingCoordinator?
@@ -82,12 +103,26 @@ final class AppModel: AccountController, @MainActor ObservableObject {
         await redeemResetForCurrentAccount(id: id)
     }
 
-    init(store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
-                  subscriptionClient: (any SubscriptionClient)? = nil, desktop: (any DesktopControlling)? = nil, manualConfigurationClient: any ModelListFetching = ModelListClient()) {
+    init(
+        store: AccountStore, codex: any AccountClient, switchService: any SwitchServicing,
+        subscriptionClient: (any SubscriptionClient)? = nil, desktop: (any DesktopControlling)? = nil,
+        manualConfigurationClient: any ModelListFetching = ModelListClient(),
+        clientDefaults: UserDefaults = .standard
+    ) {
+        self.clientDefaults = clientDefaults
+        let saved = clientDefaults.stringArray(forKey: "pinnedClients") ?? SwitcherClientTool.allCases.map(\.rawValue)
+        var pins: [SwitcherClientTool] = []
+        for raw in saved {
+            if let client = SwitcherClientTool(rawValue: raw), !pins.contains(client) {
+                pins.append(client)
+                if pins.count == Self.pinLimit { break }
+            }
+        }
+        pinnedClients = pins
         selectionModelClient = manualConfigurationClient
         selectionDesktop = desktop
         super.init(store: store, codex: codex, switchService: switchService, subscriptionClient: subscriptionClient, manualConfigurationClient: manualConfigurationClient)
-        if let raw = UserDefaults.standard.string(forKey: "selectedClientTool"),
+        if let raw = clientDefaults.string(forKey: "selectedClientTool"),
            let tool = SwitcherClientTool(rawValue: raw) {
             selectedClientTool = tool
         }

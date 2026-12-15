@@ -31,7 +31,12 @@ struct VisualDesignTests {
         }
         try await store.addManualConfiguration(
             name: "API Workspace", domain: "api.example.test", key: "visual-fixture-only", modelID: nil)
-        let model = AppModel(store: store, codex: VisualClient(), switchService: VisualSwitch())
+        let suite = root.lastPathComponent
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = AppModel(
+            store: store, codex: VisualClient(), switchService: VisualSwitch(), clientDefaults: defaults)
+        model.toolAccountService = ToolAccountService(baseURL: root, homeDirectory: root, keychain: nil)
         await model.start()
         await model.setLanguage(language)
         let updater = AppUpdater()
@@ -43,6 +48,7 @@ struct VisualDesignTests {
         #expect(draft.canSave && draft.selectedModel.isEmpty)
         let pages: [(String, AnyView)] = [
             ("accounts", AnyView(MenuBarPopover(model: model, updater: updater))),
+            ("clients", AnyView(ClientDropdown(model: model, canManage: true) { _, _ in })),
             ("manage", AnyView(ManageAccountsView(model: model, onBack: {}))),
             ("settings", AnyView(SettingsView(model: model, updater: updater, onBack: {}))),
             (

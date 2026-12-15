@@ -21,7 +21,7 @@ struct ManageAccountsView: View {
             Divider()
 
             if page == .accounts {
-                ClientToolPicker(model: model)
+                ClientToolPicker(model: model, onManage: nil)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                 Divider()
@@ -92,9 +92,9 @@ struct ManageAccountsView: View {
         case .codex:
             accountList
         case .claudeCode:
-            ScrollView { ToolAccountsView(model: model, tool: .claudeCode) }
+            ToolAccountsView(model: model, tool: .claudeCode)
         case .antigravity:
-            ScrollView { ToolAccountsView(model: model, tool: .antigravity) }
+            ToolAccountsView(model: model, tool: .antigravity)
         }
     }
 

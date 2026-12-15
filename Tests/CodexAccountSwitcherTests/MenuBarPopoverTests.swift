@@ -6,6 +6,45 @@ import SwitcherCore
 
 @MainActor
 struct MenuBarPopoverTests {
+    @Test func clientNavigationPersistsPinsAndSelectionIndependently() throws {
+        let suite = "navigation-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.appending(path: suite)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountStore(baseURL: root.appending(path: "store"), activeHomeURL: root.appending(path: "home"))
+        func reopen() -> AppModel {
+            AppModel(store: store, codex: LayoutClient(), switchService: LayoutSwitch(), clientDefaults: defaults)
+        }
+        let model = reopen()
+        #expect(model.pinnedClients == Array(SwitcherClientTool.allCases.prefix(3)))
+        #expect(model.clientShortcuts == [.claudeCode, .antigravity])
+        model.selectedClientTool = .claudeCode
+        model.togglePin(.codex)
+        #expect(model.clientShortcuts == [.antigravity])
+        model.togglePin(.codex)
+        let restored = reopen()
+        #expect(restored.selectedClientTool == .claudeCode)
+        #expect(restored.clientShortcuts == [.antigravity, .codex])
+        for client in restored.pinnedClients { restored.togglePin(client) }
+        #expect(reopen().pinnedClients.isEmpty)
+        defaults.set(["unknown", "codex", "codex"], forKey: "pinnedClients")
+        #expect(reopen().pinnedClients == [.codex])
+    }
+
+    @Test func clientSearchAndSavedAccountCounts() async throws {
+        #expect(ClientDropdown.matches("  CoDe ") == [.codex, .claudeCode])
+        #expect(ClientDropdown.matches("  ") == SwitcherClientTool.allCases)
+        #expect(ClientDropdown.matches("no match").isEmpty)
+        let root = FileManager.default.temporaryDirectory.appending(path: "client-counts-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try await makeModel(root: root, accountCount: 2)
+        model.toolProfiles[.claudeCode] = [ToolAccountProfile(tool: .claudeCode)]
+        #expect(model.accountCount(for: .codex) == 2)
+        #expect(model.accountCount(for: .claudeCode) == 1)
+        #expect(model.accountCount(for: .antigravity) == 0)
+    }
+
     @Test func settingsSeparateSharedPreferencesFromClientOptions() {
         typealias Section = SettingsView.Section
         #expect(Section.sections(for: nil) == [.general, .updates])

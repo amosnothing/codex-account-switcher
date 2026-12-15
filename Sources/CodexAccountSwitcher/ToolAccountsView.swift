@@ -45,17 +45,19 @@ struct ToolAccountsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
             } else {
-                VStack(spacing: 6) {
-                    ForEach(profiles) { profile in
-                        ToolAccountRowView(
-                            profile: profile,
-                            isActive: model.toolActiveProfileIDs[tool] == profile.id,
-                            switchTitle: model.text("tool_switch"),
-                            deleteTitle: model.text("tool_delete"),
-                            activeTitle: model.text("tool_active"),
-                            onSwitch: { pendingSwitch = profile },
-                            onDelete: { pendingDeletion = profile }
-                        )
+                CappedScrollList(items: profiles, limit: 6) { items in
+                    VStack(spacing: 6) {
+                        ForEach(items) { profile in
+                            ToolAccountRowView(
+                                profile: profile,
+                                isActive: model.toolActiveProfileIDs[tool] == profile.id,
+                                switchTitle: model.text("tool_switch"),
+                                deleteTitle: model.text("tool_delete"),
+                                activeTitle: model.text("tool_active"),
+                                onSwitch: { pendingSwitch = profile },
+                                onDelete: { pendingDeletion = profile }
+                            )
+                        }
                     }
                 }
             }
