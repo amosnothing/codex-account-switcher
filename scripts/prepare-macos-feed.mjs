@@ -1,7 +1,6 @@
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { repository } from './sign-windows-update.mjs';
-import { compareSemverTags, fetchPublishedReleases } from './prepare-feeds.mjs';
+import { repository, compareSemverTags, fetchPublishedReleases } from './prepare-feeds.mjs';
 
 const dmg = 'Codex-Account-Switcher-macos-arm64.dmg';
 

@@ -111,10 +111,8 @@ struct AutoResetTests {
         #expect(AutoReset(history: migratedHistory).nextCheckpoint(accountIDs: [profile.id]) == expiry.addingTimeInterval(-300))
 
         try await store.appendResetExpiryLog([ResetExpiryEvent(timestamp: Date(), event: "enabled")])
-        #if !os(Windows)
         let attributes = try FileManager.default.attributesOfItem(atPath: store.resetExpiryLogURL.path)
         #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
-        #endif
 
         let many = (0..<600).map { index in
             ResetExpiryEvent(timestamp: Date(timeIntervalSince1970: Double(index)), event: "enabled")

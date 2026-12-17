@@ -63,35 +63,22 @@ let testingCompatibilitySettings: ([SwiftSetting], [LinkerSetting]) = {
     )
 }()
 
-var products: [Product] = [
+let products: [Product] = [
     .library(name: "SwitcherCore", targets: ["SwitcherCore"]),
-    .executable(name: "SwitcherHost", targets: ["SwitcherHost"]),
+    .executable(name: "CodexAccountSwitcher", targets: ["CodexAccountSwitcher"]),
 ]
-var dependencies: [Package.Dependency] = []
-var targets: [Target] = [
-    .target(name: "SwitcherPlatform", linkerSettings: [
-        .linkedLibrary("advapi32", .when(platforms: [.windows])),
-        .linkedLibrary("ole32", .when(platforms: [.windows])),
-    ]),
-    .target(name: "SwitcherCore", dependencies: [
-        .target(name: "SwitcherPlatform", condition: .when(platforms: [.windows])),
-    ], linkerSettings: [
-        .linkedLibrary("sqlite3", .when(platforms: [.macOS])),
-    ]),
-    .executableTarget(name: "SwitcherHost", dependencies: ["SwitcherCore"]),
-    .testTarget(name: "SwitcherCoreTests", dependencies: [
-        "SwitcherCore",
-        "SwitcherHost",
-        .target(name: "SwitcherPlatform", condition: .when(platforms: [.windows])),
-    ],
-                swiftSettings: testingCompatibilitySettings.0,
-                linkerSettings: testingCompatibilitySettings.1),
+let dependencies: [Package.Dependency] = [
+    .package(url: "https://github.com/jpsim/Yams.git", exact: "6.3.0"),
+    .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.6"),
 ]
-#if os(macOS)
-products.append(.executable(name: "CodexAccountSwitcher", targets: ["CodexAccountSwitcher"]))
-dependencies.append(.package(url: "https://github.com/jpsim/Yams.git", exact: "6.3.0"))
-dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.9.6"))
-targets += [
+let targets: [Target] = [
+    .target(name: "SwitcherCore", linkerSettings: [.linkedLibrary("sqlite3")]),
+    .testTarget(
+        name: "SwitcherCoreTests",
+        dependencies: ["SwitcherCore"],
+        swiftSettings: testingCompatibilitySettings.0,
+        linkerSettings: testingCompatibilitySettings.1
+    ),
     .executableTarget(
         name: "CodexAccountSwitcher",
         dependencies: [
@@ -110,7 +97,6 @@ targets += [
                 swiftSettings: testingCompatibilitySettings.0,
                 linkerSettings: testingCompatibilitySettings.1),
 ]
-#endif
 
 let package = Package(
     name: "CodexAccountSwitcher",

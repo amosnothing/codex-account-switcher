@@ -8,10 +8,10 @@ import { latestMacRelease, validateMacFeed, prepareMacFeed } from '../prepare-ma
 const mac = (tag, extra = {}) => ({ tag_name: tag, draft: false, prerelease: false,
   assets: [{ name: 'appcast.xml' }, { name: 'Codex-Account-Switcher-macos-arm64.dmg' }], ...extra });
 const signature = Buffer.alloc(64).toString('base64');
-const feed = tag => `<rss><channel><item><enclosure url="https://github.com/amosnothing/codex-account-switcher/releases/download/${tag}/Codex-Account-Switcher-macos-arm64.dmg" length="123" sparkle:edSignature="${signature}" /></item></channel></rss>`;
+const feed = tag => `<rss><channel><item><enclosure url="https://github.com/amosnothing/uniswitcher-mac/releases/download/${tag}/Codex-Account-Switcher-macos-arm64.dmg" length="123" sparkle:edSignature="${signature}" /></item></channel></rss>`;
 
-test('macOS ignores newer Windows releases, drafts, previews and incomplete releases', () => {
-  const releases = [mac('windows-v99.0.0'), mac('macos-v3.0.0', { draft: true }),
+test('macOS ignores newer unrelated releases, drafts, previews and incomplete releases', () => {
+  const releases = [mac('other-v99.0.0'), mac('macos-v3.0.0', { draft: true }),
     mac('macos-v2.0.0', { prerelease: true }), mac('macos-v1.2.0', { assets: [] }),
     mac('macos-v1.0.9'), mac('macos-v1.0.10'), mac('v0.9.0')];
   assert.equal(latestMacRelease(releases).tag_name, 'macos-v1.0.10');
@@ -20,21 +20,21 @@ test('macOS ignores newer Windows releases, drafts, previews and incomplete rele
 
 test('feed validation rejects another platform, unsigned assets and mixed enclosures', () => {
   validateMacFeed(feed('macos-v1.0.0'), 'macos-v1.0.0');
-  assert.throws(() => validateMacFeed(feed('windows-v9.0.0'), 'macos-v1.0.0'));
+  assert.throws(() => validateMacFeed(feed('other-v9.0.0'), 'macos-v1.0.0'));
   assert.throws(() => validateMacFeed(feed('macos-v1.0.0').replace('sparkle:edSignature', 'signature'), 'macos-v1.0.0'));
   assert.throws(() => validateMacFeed(feed('macos-v1.0.0').replace('amosnothing/', 'other/'), 'macos-v1.0.0'));
   assert.throws(() => validateMacFeed(feed('macos-v1.0.0').replace('length="123"', 'length="0"'), 'macos-v1.0.0'));
-  assert.throws(() => validateMacFeed(feed('macos-v1.0.0') + '<enclosure url="other.exe"/>', 'macos-v1.0.0'));
+  assert.throws(() => validateMacFeed(feed('macos-v1.0.0') + '<enclosure url="other.dmg"/>', 'macos-v1.0.0'));
 });
 
-test('site deployment searches beyond 100 Windows releases and copies the Mac feed unchanged', async () => {
+test('site deployment searches beyond 100 unrelated releases and copies the Mac feed unchanged', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'switcher-feed-'));
   const output = path.join(directory, 'updates', 'appcast.xml');
   const requests = [];
   try {
     const tag = await prepareMacFeed(async url => {
       requests.push(url);
-      if (url.endsWith('&page=1')) return { ok: true, json: async () => Array.from({ length: 100 }, () => mac('windows-v99.0.0')) };
+      if (url.endsWith('&page=1')) return { ok: true, json: async () => Array.from({ length: 100 }, () => mac('other-v99.0.0')) };
       if (url.endsWith('&page=2')) return { ok: true, json: async () => [mac('macos-v1.0.0')] };
       assert.ok(url.endsWith('/macos-v1.0.0/appcast.xml'));
       return { ok: true, text: async () => feed('macos-v1.0.0') };

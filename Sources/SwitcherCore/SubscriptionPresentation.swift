@@ -1,7 +1,6 @@
 import Foundation
 
-/// Shared subscription display model derived in `SwitcherCore` so macOS and Windows
-/// apply identical live-status, staleness, and fallback rules.
+/// Subscription display model with consistent live-status, staleness, and fallback rules.
 public struct SubscriptionPresentation: Encodable, Equatable, Sendable {
     public static let stalenessInterval: TimeInterval = 600
 

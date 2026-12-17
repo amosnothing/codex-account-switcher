@@ -7,9 +7,6 @@ import Glibc
 #if canImport(AppKit)
 import AppKit
 #endif
-#if os(Windows)
-import SwitcherPlatform
-#endif
 
 public enum JSONValue: Decodable, Sendable {
     case object([String: JSONValue])
@@ -444,43 +441,6 @@ public struct CodexExecutableLocator: Sendable {
         }
         let command = environment["CODEX_CLI_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines)
         let executable = command.flatMap { $0.isEmpty ? nil : $0 } ?? "codex"
-        #if os(Windows)
-        if executable.contains("/") || executable.contains("\\") {
-            guard URL(fileURLWithPath: executable).path == executable.replacingOccurrences(of: "\\", with: "/")
-                    || (executable.count > 2 && executable[executable.index(after: executable.startIndex)] == ":") else {
-                throw CodexClientError.executableNotFound
-            }
-            guard isExecutable(executable) else { throw CodexClientError.executableNotFound }
-            return (URL(fileURLWithPath: executable), false)
-        }
-        for directory in (environment["Path"] ?? environment["PATH"] ?? "").split(separator: ";") {
-            let dirURL = URL(fileURLWithPath: String(directory))
-            let candidate = dirURL.appendingPathComponent(
-                executable.lowercased().hasSuffix(".exe") ? executable : executable + ".exe")
-            if isExecutable(candidate.path) { return (candidate, false) }
-            // Support standard Windows global npm installations (`codex.cmd` -> `@openai/codex` native binary).
-            if executable.caseInsensitiveCompare("codex") == .orderedSame {
-                let npmScript = dirURL.appendingPathComponent("node_modules/@openai/codex/bin/codex.js")
-                if FileManager.default.fileExists(atPath: dirURL.appendingPathComponent("codex.cmd").path),
-                   let native = try? unwrapOfficialNPMLauncher(npmScript) {
-                    return (native, true)
-                }
-            }
-        }
-        if let local = environment["LOCALAPPDATA"] {
-            let bin = URL(fileURLWithPath: local).appendingPathComponent("OpenAI/Codex/bin")
-            let versions = (try? FileManager.default.contentsOfDirectory(at: bin,
-                includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-            for version in versions.sorted(by: {
-                let left = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let right = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return left > right
-            }) {
-                let candidate = version.appendingPathComponent("codex.exe")
-                if isExecutable(candidate.path) { return (candidate, false) }
-            }
-        }
-        #else
         if executable.contains("/") {
             guard executable.hasPrefix("/"), isExecutable(executable) else {
                 throw CodexClientError.processLaunchFailed("CODEX_CLI_PATH is not executable: \(executable)")
@@ -508,7 +468,6 @@ public struct CodexExecutableLocator: Sendable {
             }
         }
         #endif
-        #endif
         throw CodexClientError.executableNotFound
     }
 
@@ -518,13 +477,11 @@ public struct CodexExecutableLocator: Sendable {
         requireDirectExecutable: Bool = false
     ) throws -> (executable: URL, environment: [String: String]) {
         var environment = environment
-        #if !os(Windows)
         if explicitURL == nil {
             let resolved = try Self.readLoginShellEnvironmentSync(environment: environment)
             environment["PATH"] = resolved.path
             environment["CODEX_CLI_PATH"] = resolved.codexCLIPath
         }
-        #endif
         return try finalizeLaunchConfiguration(environment: environment, requireDirectExecutable: requireDirectExecutable)
     }
 
@@ -534,13 +491,11 @@ public struct CodexExecutableLocator: Sendable {
         shellTimeout: Duration = .seconds(5)
     ) async throws -> (executable: URL, environment: [String: String]) {
         var environment = environment
-        #if !os(Windows)
         if explicitURL == nil {
             let resolved = try await Self.readLoginShellEnvironmentAsync(environment: environment, timeout: shellTimeout)
             environment["PATH"] = resolved.path
             environment["CODEX_CLI_PATH"] = resolved.codexCLIPath
         }
-        #endif
         return try finalizeLaunchConfiguration(environment: environment, requireDirectExecutable: requireDirectExecutable)
     }
 
@@ -558,7 +513,6 @@ public struct CodexExecutableLocator: Sendable {
         return (requireDirectExecutable ? try checkedNativeExecutable(located.url) : located.url, environment)
     }
 
-    #if !os(Windows)
     private static func parseShellFields(_ bytes: Data, status: Int32) throws -> (path: String, codexCLIPath: String) {
         let fields = String(decoding: bytes, as: UTF8.self).split(separator: "\0", omittingEmptySubsequences: false)
         guard status == 0, fields.count >= 4 else {
@@ -645,7 +599,6 @@ public struct CodexExecutableLocator: Sendable {
         }
         if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
     }
-    #endif
 
     /// Unwraps official Codex wrapper scripts (`@openai/codex` `bin/codex.js` or Desktop's
     /// `Contents/Resources/codex-cli/bin/codex`) to their underlying native binary so process
@@ -735,29 +688,14 @@ public struct CodexExecutableLocator: Sendable {
         #else
         throw CodexClientError.processLaunchFailed("Unsupported Codex npm architecture.")
         #endif
-        #if os(macOS)
         return ("@openai/codex-darwin-\(cpu)", "\(machine)-apple-darwin", "codex")
-        #elseif os(Windows)
-        return ("@openai/codex-win32-\(cpu)", "\(machine)-pc-windows-msvc", "codex.exe")
-        #elseif os(Linux)
-        return ("@openai/codex-linux-\(cpu)", "\(machine)-unknown-linux-musl", "codex")
-        #else
-        throw CodexClientError.processLaunchFailed("Unsupported Codex npm platform.")
-        #endif
     }
 
     func isExecutable(_ path: String) -> Bool {
-        #if os(Windows)
-        var isDirectory: ObjCBool = false
-        return path.lowercased().hasSuffix(".exe")
-            && FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
-        #else
         FileManager.default.isExecutableFile(atPath: path)
-        #endif
     }
 }
 
-#if !os(Windows)
 private final class ShellRunState: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Int32, any Error>?
@@ -798,7 +736,6 @@ private final class ShellRunState: @unchecked Sendable {
         pending?.resume(with: result)
     }
 }
-#endif
 
 private actor LaunchConfigurationCache {
     private struct Entry {
@@ -1332,18 +1269,7 @@ private actor UsageSession {
             let launch = try await resolveLaunch()
             let catalog = home.appendingPathComponent("switcher-quota-model-catalog.json")
             if (try? Data(contentsOf: catalog)) != Self.modelCatalog {
-                #if os(Windows)
-                let writeError = Self.modelCatalog.withUnsafeBytes { buffer in
-                    switcher_atomic_write(catalog.path, buffer.baseAddress, buffer.count)
-                }
-                guard writeError == 0 else {
-                    throw NSError(domain: "CodexAccountSwitcher.Windows", code: Int(writeError), userInfo: [
-                        NSLocalizedDescriptionKey: "Windows could not write quota model catalog (error \(writeError)).",
-                    ])
-                }
-                #else
                 try Self.modelCatalog.write(to: catalog, options: .atomic)
-                #endif
             }
             let opened = try JSONRPCSession(executableURL: launch.executable, profileHome: home,
                                             environment: launch.environment, modelCatalog: catalog)

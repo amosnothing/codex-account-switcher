@@ -2,30 +2,23 @@
 
 ## 1. Core Operation
 
-UniSwitch manages multiple local authentication snapshots for Codex on macOS and Windows. Its primary operation is replacing the active credential in `CODEX_HOME` (`~/.codex/auth.json` on macOS, `%USERPROFILE%\.codex\auth.json` on Windows) atomically and safely.
+UniSwitch manages multiple local authentication snapshots for Codex on macOS. Its primary operation is replacing the active credential in `CODEX_HOME` (`~/.codex/auth.json` by default) atomically and safely.
 
 ## 2. Module Layout
 
 ```text
 Sources/
-├── SwitcherCore/             Cross-platform state, storage, switching, RPC, live subscription, auto-reset, L10n
-├── SwitcherHost/             Typed single-pass JSON stdio bridge for Windows
-├── SwitcherPlatform/         Win32 private ACLs, extended-length directory removal, atomic writes
+├── SwitcherCore/             Account state, storage, switching, RPC, live subscription, auto-reset, L10n
 └── CodexAccountSwitcher/     macOS SwiftUI UI in an AppKit status item/popover, Desktop controller, Sparkle updater
-
-windows/
-├── CodexAccountSwitcher/     Windows WPF window & system-tray application
-├── CodexAccountSwitcher.Core/ CoreClient stdio transport, Desktop process-tree handoff, runtime extraction
-└── CodexAccountSwitcher.*Checks/ Windows transport, process-tree, and WPF UI checks
 ```
 
 ## 3. Local Storage
 
-Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dirs / `0600` files) or `%LOCALAPPDATA%\Codex Account Switcher\` (Windows, current-user protected DACL):
+Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dirs / `0600` files):
 
 - `accounts.json` — Ordered saved `AccountProfile` entries (including optional account notes) and `activeAccountID`.
 - `accounts/<profile-id>/auth.json` — Isolated credential snapshot per saved account.
-- `settings.json` — Language, status-bar/tray usage window, 5-hour visibility, visible popover rows (3/5/8), low-usage reminder threshold (1–99%), and `autoResetEnabled`.
+- `settings.json` — Language, menu bar usage window, 5-hour visibility, visible popover rows (3/5/8), low-usage reminder threshold (1–99%), and `autoResetEnabled`.
 - `usage-cache.json` — Last normalized weekly/5-hour usage per profile for instant display on launch.
 - `subscription-cache.json` — Cached `LiveSubscription` metadata per `(profileID, accountID)`.
 - `auto-reset.jsonl` — Bounded, crash-resilient log of automatic reset checkpoints, attempts, and readback verifications (automatically compacted above 256 KB / 500 entries; legacy `reset-expiry-experiment.jsonl` is migrated automatically).
@@ -35,7 +28,6 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 1. Validate target profile existence and preflight active registry state.
 2. `closeDesktop`:
    - macOS requests graceful termination of `com.openai.codex` (`/Applications/Codex.app`) and waits up to 30s.
-   - Windows terminates matched Codex Desktop process trees (`DesktopProcessTree`) while preserving independent CLI sessions.
    - If Codex Desktop is not installed, `closeDesktop` and `reopenDesktop` succeed as no-ops for CLI-only users.
 3. `saveCurrentCredential`: Verify the live `auth.json` matches the expected active profile and copy it back into `accounts/<active-id>/auth.json`.
 4. `activateTargetCredential`: Atomically install `accounts/<target-id>/auth.json` into `CODEX_HOME/auth.json`.
@@ -43,7 +35,7 @@ Under `~/Library/Application Support/Codex Account Switcher/` (macOS, `0700` dir
 6. `commitActiveAccountID`: Persist the new `activeAccountID` and `lastUsedAt` in `accounts.json` (restoring the previous credential if saving fails).
 7. `reopenDesktop`: Reopen Codex Desktop when installed; surface a dedicated non-fatal warning if reopen fails after activation.
 
-The macOS UI sets `SwitchService.restartDesktop` to `false`, so switching back to a browser login also leaves Codex running and shows a manual restart reminder. The shared service default and Windows handoff remain unchanged.
+For menu selections, `AppModel` coordinates Desktop shutdown and reopening around the operation. It disables the nested restart in `SwitchService` to avoid restarting twice. Save ongoing Desktop work before switching.
 
 ## 5. Isolated `codex app-server` Transport (`CodexClient`)
 
@@ -54,7 +46,7 @@ The macOS UI sets `SwitchService.restartDesktop` to `false`, so switching back t
   - `-c features.apps=false`
   - `-c features.shell_snapshot=false`
 - Login-shell environment resolution (`PATH`, `CODEX_CLI_PATH`) runs asynchronously off Swift's cooperative thread pool with a 5-second timeout and is cached for 5 minutes.
-- Official `@openai/codex` npm wrappers (`bin/codex.js` and Windows `codex.cmd`) unwrap directly to their native vendor binary so process lifecycle management tracks the real `codex` process.
+- Official `@openai/codex` npm wrappers (`bin/codex.js`) unwrap directly to their native vendor binary so process lifecycle management tracks the real `codex` process.
 - Per-profile quota sessions (`UsageSession`) coalesce rapid UI reads, write a minimal `switcher-quota-model-catalog.json` inside the profile home (`-c model_catalog_json=...`) so `app-server` avoids fetching remote model catalogs on startup, and expire after 90 seconds of inactivity so child processes exit cleanly between 5-minute background polls.
 - Saved-profile RPCs (`readWeeklyUsage`, `readIdentity`, `refreshIdentity`, `consumeResetCredit`) strip inherited Codex/OpenAI credential and endpoint override environment variables via `CodexClient.profileEnvironment(_:)` so each child `app-server` authenticates strictly from its isolated `CODEX_HOME`.
 

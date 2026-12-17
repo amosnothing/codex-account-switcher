@@ -585,7 +585,7 @@ public final class ToolAccountService: @unchecked Sendable {
                 warnings.append("claude_keychain_write_failed")
             }
         }
-        // Mirror to the file store (Linux/Windows canonical, macOS fallback)
+        // Mirror to the file store (macOS fallback)
         // so both sources agree after a switch, unless the user turned the
         // mirror off in Claude Code settings (Keychain-only switching).
         if effectiveClientSettings.claudeMirrorCredentialsFile {

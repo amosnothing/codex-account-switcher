@@ -511,9 +511,11 @@ main[id] {
   min-width: 0;
 }
 
-.uniswitch-icon {
+.app-preview {
+  border-radius: 18px;
+  box-shadow: 0 16px 48px rgb(23 49 63 / 15%);
   display: block;
-  width: min(100%, 480px);
+  width: min(100%, 360px);
   height: auto;
   margin-inline: auto;
 }

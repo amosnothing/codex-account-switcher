@@ -2,19 +2,9 @@ name: CI
 
 on:
   pull_request:
-    paths-ignore:
-      - "windows/**"
-      - "scripts/package-windows.ps1"
-      - "scripts/generate-windows-icons.py"
-      - ".github/workflows/windows.yml"
   push:
     branches:
       - main
-    paths-ignore:
-      - "windows/**"
-      - "scripts/package-windows.ps1"
-      - "scripts/generate-windows-icons.py"
-      - ".github/workflows/windows.yml"
 
 permissions:
   contents: read

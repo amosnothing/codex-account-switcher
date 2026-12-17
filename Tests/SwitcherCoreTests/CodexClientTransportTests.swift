@@ -6,7 +6,6 @@ private let fixtureExecutable: String? = {
     if let explicit = ProcessInfo.processInfo.environment["SWITCHER_TEST_RPC_EXE"], !explicit.isEmpty {
         return explicit
     }
-    #if !os(Windows)
     let compilerURL = URL(fileURLWithPath: "/usr/bin/cc")
     guard FileManager.default.isExecutableFile(atPath: compilerURL.path) else { return nil }
     let directory = FileManager.default.temporaryDirectory
@@ -198,9 +197,6 @@ private let fixtureExecutable: String? = {
     } catch {
         return nil
     }
-    #else
-    return nil
-    #endif
 }()
 
 @Suite(.enabled(if: fixtureExecutable != nil))

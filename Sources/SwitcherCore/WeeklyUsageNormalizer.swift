@@ -1,6 +1,5 @@
 import Foundation
 
-// One quota interpretation on macOS and Windows.
 
 public struct RateLimitWindow: Codable, Equatable, Sendable {
     public let usedPercent: Double

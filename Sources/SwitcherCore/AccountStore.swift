@@ -2,9 +2,6 @@ import Foundation
 #if canImport(Darwin)
 import Darwin
 #endif
-#if os(Windows)
-import SwitcherPlatform
-#endif
 
 public protocol AccountStoring: Sendable {
     func loadRegistry() async throws -> AccountRegistry
@@ -34,15 +31,10 @@ public actor AccountStore: AccountStoring {
         fileManager: FileManager = .default
     ) {
         self.fileManager = fileManager
-        #if os(Windows)
-        let applicationSupportURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["LOCALAPPDATA"]
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("AppData/Local").path)
-        #else
         let applicationSupportURL = fileManager.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
         )[0]
-        #endif
         if let baseURL {
             self.baseURL = baseURL
             self.legacyBaseURL = legacyBaseURL
@@ -73,7 +65,7 @@ public actor AccountStore: AccountStoring {
         try prepareDirectories()
         guard fileManager.fileExists(atPath: resetExpiryLogURL.path) else { return [] }
         // Skip partial or damaged trailing lines rather than permanently bricking automation.
-        return try readChecked(resetExpiryLogURL).split(separator: 0x0A).compactMap { line in
+        return try Data(contentsOf: resetExpiryLogURL).split(separator: 0x0A).compactMap { line in
             try? Self.decoder.decode(ResetExpiryEvent.self, from: Data(line))
         }
     }
@@ -81,7 +73,6 @@ public actor AccountStore: AccountStoring {
     func appendResetExpiryLog(_ events: [ResetExpiryEvent]) throws {
         guard !events.isEmpty else { return }
         try prepareDirectories()
-        try checkPath(resetExpiryLogURL)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
@@ -132,7 +123,7 @@ public actor AccountStore: AccountStoring {
             registry = .empty
             return .empty
         }
-        var loaded = try Self.decoder.decode(AccountRegistry.self, from: readChecked(accountsURL))
+        var loaded = try Self.decoder.decode(AccountRegistry.self, from: Data(contentsOf: accountsURL))
         var changed = false
         for index in loaded.accounts.indices where loaded.accounts[index].accountID == nil {
             let profile = loaded.accounts[index]
@@ -153,7 +144,7 @@ public actor AccountStore: AccountStoring {
     public func loadSettings() throws -> AppSettings {
         try prepareDirectories()
         guard fileManager.fileExists(atPath: settingsURL.path) else { return .default }
-        return try Self.decoder.decode(AppSettings.self, from: readChecked(settingsURL))
+        return try Self.decoder.decode(AppSettings.self, from: Data(contentsOf: settingsURL))
     }
 
     public func saveSettings(_ settings: AppSettings) throws {
@@ -175,7 +166,7 @@ public actor AccountStore: AccountStoring {
             usageCache = .empty
             return .empty
         }
-        let loaded = try Self.decoder.decode(UsageCache.self, from: readChecked(usageCacheURL))
+        let loaded = try Self.decoder.decode(UsageCache.self, from: Data(contentsOf: usageCacheURL))
         usageCache = loaded
         return loaded
     }
@@ -210,7 +201,7 @@ public actor AccountStore: AccountStoring {
     private func readSubscriptionCache() throws -> [SubscriptionCacheEntry] {
         try prepareDirectories()
         guard fileManager.fileExists(atPath: subscriptionCacheURL.path) else { return [] }
-        return try Self.decoder.decode([SubscriptionCacheEntry].self, from: readChecked(subscriptionCacheURL))
+        return try Self.decoder.decode([SubscriptionCacheEntry].self, from: Data(contentsOf: subscriptionCacheURL))
     }
 
     public func loadLiveSubscriptions() throws -> [UUID: LiveSubscription] {
@@ -256,7 +247,7 @@ public actor AccountStore: AccountStoring {
         isActive: Bool
     ) throws -> (parsed: ParsedCredential, bytes: Data) {
         let home = try isActive && !routingConfigurationIsInstalled() ? activeHomeURL : profileHome(id: profile.id)
-        let bytes = try readChecked(home.appending(path: "auth.json"))
+        let bytes = try Data(contentsOf: home.appending(path: "auth.json"))
         guard bytes.count <= ParsedCredential.maximumCredentialBytes else {
             throw AccountStoreError.activeCredentialMismatch
         }
@@ -275,7 +266,7 @@ public actor AccountStore: AccountStoring {
     public func permitsSubscriptionCredentialRenewal(profile: AccountProfile) throws -> Bool {
         _ = try parsedSubscriptionCredential(profile: profile, isActive: false)
         guard activeCredentialExists() else { return true }
-        guard let current = try CredentialIdentity.decode(readChecked(activeHomeURL.appending(path: "auth.json"))) else { return false }
+        guard let current = try CredentialIdentity.decode(Data(contentsOf: activeHomeURL.appending(path: "auth.json"))) else { return false }
         if current.accountID == profile.accountID { return false }
         if let email = current.email, let expected = profile.email,
            email.caseInsensitiveCompare(expected) == .orderedSame { return false }
@@ -296,7 +287,7 @@ public actor AccountStore: AccountStoring {
 
     public func readSubscriptionSnapshot(profile: AccountProfile, isActive: Bool) -> SubscriptionSnapshot? {
         func read(_ path: URL) -> SubscriptionSnapshot? {
-            guard let credential = try? readChecked(path) else { return nil }
+            guard let credential = try? Data(contentsOf: path) else { return nil }
             return SubscriptionSnapshotReader.read(
                 credential: credential,
                 expectedAccountID: profile.accountID,
@@ -321,7 +312,6 @@ public actor AccountStore: AccountStoring {
     public func createProfileDirectory(id: UUID) throws -> URL {
         try prepareDirectories()
         let directory = profileHome(id: id)
-        try checkPath(directory)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: false)
         try restrictPermissions(directory, directory: true)
         return directory
@@ -337,7 +327,7 @@ public actor AccountStore: AccountStoring {
         guard fileManager.fileExists(atPath: source.path) else {
             throw AccountStoreError.activeCredentialMissing
         }
-        let credential = try readChecked(source)
+        let credential = try Data(contentsOf: source)
         try importProfile(profile, credential: credential)
     }
 
@@ -439,7 +429,7 @@ public actor AccountStore: AccountStoring {
     public func manualConfigurationDetails(id: UUID) throws -> ManualConfigurationDetails {
         let profile = try profile(id: id)
         guard let domain = profile.apiBaseURL else { throw ManualConfigurationError.invalidInput }
-        let bytes = try readChecked(profileHome(id: id).appending(path: "auth.json"))
+        let bytes = try Data(contentsOf: profileHome(id: id).appending(path: "auth.json"))
         guard try CredentialIdentity.decode(bytes)?.matches(profile) == true,
               let object = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
               let key = object["OPENAI_API_KEY"] as? String else { throw AccountStoreError.activeCredentialMismatch }
@@ -482,7 +472,7 @@ public actor AccountStore: AccountStoring {
         if isDirect {
             let manualStateURL = baseURL.appending(path: "manual-config-state.json")
             let manualState: ManualConfigState
-            do { manualState = try Self.decoder.decode(ManualConfigState.self, from: readChecked(manualStateURL)) }
+            do { manualState = try Self.decoder.decode(ManualConfigState.self, from: Data(contentsOf: manualStateURL)) }
             catch { throw ManualConfigurationError.unsupportedConfig }
             let directConfig = routingInstalled ? routeState?.originalConfig : try optionalRoutingFile(activeHomeURL.appending(path: "config.toml"))
             let directCredential = routingInstalled ? routeState?.originalCredential : try optionalRoutingFile(activeHomeURL.appending(path: "auth.json"))
@@ -515,7 +505,7 @@ public actor AccountStore: AccountStoring {
                 do {
                     if try optionalRoutingFile(url) == data { continue }
                     if let data { try secureAtomicWrite(data, to: url) }
-                    else if fileManager.fileExists(atPath: url.path) { try checkPath(url); try fileManager.removeItem(at: url) }
+                    else if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
                 } catch { failures.append(error.localizedDescription) }
             }
             if !failures.isEmpty {
@@ -545,7 +535,7 @@ public actor AccountStore: AccountStoring {
     public func discardUnregisteredProfile(id: UUID) throws {
         guard try !loadRegistry().accounts.contains(where: { $0.id == id }) else { return }
         let directory = profileHome(id: id)
-        if fileManager.fileExists(atPath: directory.path) { try removeProfileDirectory(directory) }
+        if fileManager.fileExists(atPath: directory.path) { try fileManager.removeItem(at: directory) }
     }
 
     private func registerActiveIdentity(_ identity: AccountIdentity, credential bytes: Data) throws {
@@ -558,7 +548,7 @@ public actor AccountStore: AccountStoring {
             let destination = profileHome(id: profile.id).appending(path: "auth.json")
             // Browser credentials rotate externally. Manual keys are edited explicitly;
             // the running client may still hold the previous key until selection.
-            if !profile.isManualConfiguration, try readChecked(destination) != bytes {
+            if !profile.isManualConfiguration, try Data(contentsOf: destination) != bytes {
                 try secureAtomicWrite(bytes, to: destination)
             }
             if current.activeAccountID != profile.id { try commitActiveAccountID(profile.id) }
@@ -571,7 +561,7 @@ public actor AccountStore: AccountStoring {
 
     private func readActiveCredential() throws -> (bytes: Data, identity: AccountIdentity)? {
         guard activeCredentialExists() else { return nil }
-        let bytes = try readChecked(activeHomeURL.appending(path: "auth.json"))
+        let bytes = try Data(contentsOf: activeHomeURL.appending(path: "auth.json"))
         guard let identity = try CredentialIdentity.decode(bytes) else {
             throw CodexClientError.identityUnavailable
         }
@@ -616,11 +606,11 @@ public actor AccountStore: AccountStoring {
             }
             if let profile = current.accounts.first(where: { identity.matches($0) }) {
                 let home = profileHome(id: profile.id)
-                if !profile.isManualConfiguration, try readChecked(home.appending(path: "auth.json")) != bytes {
+                if !profile.isManualConfiguration, try Data(contentsOf: home.appending(path: "auth.json")) != bytes {
                     try await beforeUpdatingProfile(home)
                     try Task.checkCancellation()
                     guard activeCredentialExists(),
-                          try readChecked(activeHomeURL.appending(path: "auth.json")) == bytes else { continue }
+                          try Data(contentsOf: activeHomeURL.appending(path: "auth.json")) == bytes else { continue }
                     let latest = try loadRegistry()
                     guard latest.accounts.first(where: { identity.matches($0) })?.id == profile.id else { continue }
                 }
@@ -654,7 +644,7 @@ public actor AccountStore: AccountStoring {
         try saveRegistry(current)
         do {
             try removeProfileSnapshots(id: id)
-            try removeProfileDirectory(profileHome(id: id))
+            try fileManager.removeItem(at: profileHome(id: id))
         } catch {
             let removalError = error
             do {
@@ -684,14 +674,13 @@ public actor AccountStore: AccountStoring {
         for entry in entries {
             if entry.lastPathComponent.hasPrefix("recovery-backup-") {
                 let files = try fileManager.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil)
-                if try files.contains(where: { referencesProfile(try readChecked($0)) }) {
-                    try removeProfileDirectory(entry)
+                if try files.contains(where: { referencesProfile(try Data(contentsOf: $0)) }) {
+                    try fileManager.removeItem(at: entry)
                 }
             } else if entry.lastPathComponent.hasPrefix("manual-config-before-repair-")
                 || entry.lastPathComponent.hasPrefix("accounts-before-")
                 || entry.lastPathComponent == "official-account-recovery.json" {
-                if referencesProfile(try readChecked(entry)) {
-                    try checkPath(entry)
+                if referencesProfile(try Data(contentsOf: entry)) {
                     try fileManager.removeItem(at: entry)
                 }
             }
@@ -700,13 +689,11 @@ public actor AccountStore: AccountStoring {
         let state = try routingConfigurationState()
         let removesSuspendedRoute = state?.suspended == true && state?.targetID == id
         if removesSuspendedRoute {
-            try checkPath(routingStateURL)
             try fileManager.removeItem(at: routingStateURL)
         }
         // Official recovery can already have cleared the state, leaving its catalog.
         if state == nil || removesSuspendedRoute {
             if fileManager.fileExists(atPath: routingModelCatalogURL.path) {
-                try checkPath(routingModelCatalogURL)
                 try fileManager.removeItem(at: routingModelCatalogURL)
             }
         }
@@ -800,7 +787,7 @@ public actor AccountStore: AccountStoring {
                 throw ManualConfigurationError.unsupportedConfig
             }
             recovery = OfficialAccountRecovery(profileID: profile.id,
-                credential: try readChecked(profileHome(id: profile.id).appending(path: "auth.json")), config: config)
+                credential: try Data(contentsOf: profileHome(id: profile.id).appending(path: "auth.json")), config: config)
         }
         guard let profile = current.accounts.first(where: { $0.id == recovery.profileID && !$0.isManualConfiguration }) else {
             throw AccountStoreError.profileNotFound
@@ -827,7 +814,7 @@ public actor AccountStore: AccountStoring {
         let replacements: [Data?] = [saved, recovery.config, nil, nil, try Self.encoder.encode(current)]
         func write(_ data: Data?, to url: URL) throws {
             if let data { try secureAtomicWrite(data, to: url) }
-            else if fileManager.fileExists(atPath: url.path) { try checkPath(url); try fileManager.removeItem(at: url) }
+            else if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
         }
         do {
             for (url, data) in zip(urls, replacements) { try write(data, to: url) }
@@ -852,24 +839,21 @@ public actor AccountStore: AccountStoring {
         guard fileManager.fileExists(atPath: source.path) else {
             throw AccountStoreError.targetCredentialMissing
         }
-        try installFiles(credential: readChecked(source), profile: target)
+        try installFiles(credential: Data(contentsOf: source), profile: target)
     }
 
     private func installFiles(credential: Data?, profile: AccountProfile?) throws {
         if try routingConfigurationIsInstalled() { throw AccountStoreError.accountOperationInProgress }
-        try checkPath(activeHomeURL)
         try fileManager.createDirectory(at: activeHomeURL, withIntermediateDirectories: true)
         let authURL = activeHomeURL.appending(path: "auth.json")
         let configURL = activeHomeURL.appending(path: "config.toml")
         let stateURL = baseURL.appending(path: "manual-config-state.json")
         func readOptional(_ url: URL) throws -> Data? {
-            try checkPath(url)
-            return fileManager.fileExists(atPath: url.path) ? try readChecked(url) : nil
+            return fileManager.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
         }
         func writeOptional(_ bytes: Data?, to url: URL) throws {
             if let bytes { try secureAtomicWrite(bytes, to: url) }
             else if fileManager.fileExists(atPath: url.path) {
-                try checkPath(url)
                 try fileManager.removeItem(at: url)
             }
         }
@@ -933,7 +917,7 @@ public actor AccountStore: AccountStoring {
     public func routingConfigurationState() throws -> RoutingConfigurationState? {
         try prepareDirectories()
         guard fileManager.fileExists(atPath: routingStateURL.path) else { return nil }
-        let bytes = try readChecked(routingStateURL)
+        let bytes = try Data(contentsOf: routingStateURL)
         do { return try Self.decoder.decode(RoutingConfigurationState.self, from: bytes) }
         catch { throw AccountStoreError.activeCredentialMismatch }
     }
@@ -941,7 +925,7 @@ public actor AccountStore: AccountStoring {
     public func routingUpstreamCredential(id: UUID) throws -> RoutingUpstreamCredential {
         let profile = try profile(id: id)
         guard let baseURL = profile.apiBaseURL else { throw ManualConfigurationError.invalidInput }
-        let data = try readChecked(profileHome(id: id).appending(path: "auth.json"))
+        let data = try Data(contentsOf: profileHome(id: id).appending(path: "auth.json"))
         guard try CredentialIdentity.decode(data)?.matches(profile) == true,
               let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let key = payload["OPENAI_API_KEY"] as? String else { throw AccountStoreError.activeCredentialMismatch }
@@ -994,7 +978,7 @@ public actor AccountStore: AccountStoring {
         if migratingDirect {
             // Never retain an old manual direct connection as the router's exit fallback.
             let manualState = try Self.decoder.decode(ManualConfigState.self,
-                from: readChecked(baseURL.appending(path: "manual-config-state.json")))
+                from: Data(contentsOf: baseURL.appending(path: "manual-config-state.json")))
             config = try manualState.restoringOriginal(in: config)
             credential = nil
             registry.activeAccountID = nil
@@ -1088,7 +1072,7 @@ public actor AccountStore: AccountStoring {
     public func restoreRoutingConfiguration(preserveMode: Bool = false) throws {
         guard var state = try routingConfigurationState() else { return }
         if state.suspended {
-            if !preserveMode { try checkPath(routingStateURL); try fileManager.removeItem(at: routingStateURL) }
+            if !preserveMode { try fileManager.removeItem(at: routingStateURL) }
             return
         }
         try verifyKnownRoutingFiles(state)
@@ -1116,14 +1100,12 @@ public actor AccountStore: AccountStoring {
     }
 
     private func optionalRoutingFile(_ url: URL) throws -> Data? {
-        try checkPath(url)
-        return fileManager.fileExists(atPath: url.path) ? try readChecked(url) : nil
+        return fileManager.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
     }
 
     private func replaceRoutingFiles(config: Data?, credential: Data?, state: RoutingConfigurationState?,
                                      registry: AccountRegistry? = nil, clearsManualConfiguration: Bool = false,
                                      modelCatalog: [RoutedModel]? = nil) throws {
-        try checkPath(activeHomeURL)
         try fileManager.createDirectory(at: activeHomeURL, withIntermediateDirectories: true)
         let configURL = activeHomeURL.appending(path: "config.toml")
         let authURL = activeHomeURL.appending(path: "auth.json")
@@ -1135,7 +1117,7 @@ public actor AccountStore: AccountStoring {
                             (optionalRoutingFile(manualStateURL), manualStateURL)]
         func write(_ data: Data?, to url: URL) throws {
             if let data { try secureAtomicWrite(data, to: url) }
-            else if fileManager.fileExists(atPath: url.path) { try checkPath(url); try fileManager.removeItem(at: url) }
+            else if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
         }
         do {
             if let state, !state.suspended { try writeJSON(state, to: routingStateURL) }
@@ -1188,12 +1170,9 @@ public actor AccountStore: AccountStoring {
     }
 
     private func prepareDirectories() throws {
-        try checkPath(baseURL)
-        try checkPath(profilesURL)
         if !fileManager.fileExists(atPath: baseURL.path),
            let legacyBaseURL,
            fileManager.fileExists(atPath: legacyBaseURL.path) {
-            try checkPath(legacyBaseURL)
             try fileManager.moveItem(at: legacyBaseURL, to: baseURL)
         }
         try fileManager.createDirectory(at: baseURL, withIntermediateDirectories: true)
@@ -1202,44 +1181,16 @@ public actor AccountStore: AccountStoring {
         try restrictPermissions(profilesURL, directory: true)
         if !fileManager.fileExists(atPath: resetExpiryLogURL.path),
            fileManager.fileExists(atPath: legacyResetLogURL.path) {
-            try checkPath(legacyResetLogURL)
             try? fileManager.moveItem(at: legacyResetLogURL, to: resetExpiryLogURL)
         }
     }
 
     private func copyCredential(from source: URL, to destination: URL) throws {
-        let bytes = try readChecked(source)
+        let bytes = try Data(contentsOf: source)
         try secureAtomicWrite(bytes, to: destination)
     }
 
-    private func checkPath(_ path: URL) throws {
-        #if os(Windows)
-        let error = switcher_check_path(path.path)
-        guard error == 0 else { throw windowsError(error) }
-        #endif
-    }
-
-    private func readChecked(_ path: URL) throws -> Data {
-        try checkPath(path)
-        return try Data(contentsOf: path)
-    }
-
-    private func removeProfileDirectory(_ path: URL) throws {
-        #if os(Windows)
-        let error = switcher_remove_directory(path.path)
-        guard error == 0 else { throw windowsError(error) }
-        #else
-        try fileManager.removeItem(at: path)
-        #endif
-    }
-
     private func secureAtomicWrite(_ bytes: Data, to destination: URL) throws {
-        #if os(Windows)
-        let error = bytes.withUnsafeBytes { buffer in
-            switcher_atomic_write(destination.path, buffer.baseAddress, buffer.count)
-        }
-        guard error == 0 else { throw windowsError(error) }
-        #else
         let temporary = destination
             .deletingLastPathComponent()
             .appending(path: "\(destination.lastPathComponent).switcher-\(UUID().uuidString).tmp")
@@ -1282,29 +1233,15 @@ public actor AccountStore: AccountStoring {
             try? fileManager.removeItem(at: temporary)
             throw error
         }
-        #endif
     }
 
     private func restrictPermissions(_ path: URL, directory: Bool) throws {
-        #if os(Windows)
-        let error = switcher_restrict_path(path.path, directory ? 1 : 0)
-        guard error == 0 else { throw windowsError(error) }
-        #else
         try fileManager.setAttributes([.posixPermissions: directory ? 0o700 : 0o600], ofItemAtPath: path.path)
-        #endif
     }
 
-    #if os(Windows)
-    private func windowsError(_ code: UInt32) -> NSError {
-        NSError(domain: "CodexAccountSwitcher.Windows", code: Int(code), userInfo: [
-            NSLocalizedDescriptionKey: "Windows could not access private account storage (error \(code)).",
-        ])
-    }
-    #else
     private func currentPOSIXError() -> POSIXError {
         POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
-    #endif
 
     private func writeJSON<T: Encodable>(_ value: T, to destination: URL) throws {
         let bytes = try Self.encoder.encode(value)

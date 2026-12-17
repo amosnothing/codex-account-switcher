@@ -29,8 +29,10 @@ struct VisualDesignTests {
                     fiveHourResetsAt: Date(timeIntervalSince1970: 1_799_900_000)),
                 profileID: profile.id)
         }
-        try await store.addManualConfiguration(
+        let apiID = try await store.addManualConfiguration(
             name: "API Workspace", domain: "api.example.test", key: "visual-fixture-only", modelID: nil)
+        try await store.activateTargetCredential(id: apiID)
+        try await store.commitActiveAccountID(apiID)
         let suite = root.lastPathComponent
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }

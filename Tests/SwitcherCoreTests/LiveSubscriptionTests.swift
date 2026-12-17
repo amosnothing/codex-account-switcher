@@ -294,10 +294,8 @@ struct LiveSubscriptionTests {
         #expect(controller.subscriptionStates[other.id]?.displayedSubscription == latest)
         #expect(try Data(contentsOf: home.appendingPathComponent("auth.json")) == activeCred)
 
-        #if !os(Windows)
         let attrs = try fm.attributesOfItem(atPath: support.appendingPathComponent("subscription-cache.json").path)
         #expect((attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600)
-        #endif
 
         // New quota refresh preempts an in-flight slow subscription query.
         let beforeSlow = await client.calls
@@ -351,7 +349,6 @@ struct LiveSubscriptionTests {
         #expect(try await newStore.loadLiveSubscriptions()[other.id] == nil)
     }
 
-    #if !os(Windows)
     @Test func locatorUnwrapsOfficialNPMPackagesAndRejectsNonNativeLaunchersForRenewal() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("switcher-npm-locator-\(UUID())")
@@ -407,5 +404,4 @@ struct LiveSubscriptionTests {
             try await CodexExecutableLocator(explicitURL: scriptLauncher).launchConfigurationAsync(requireDirectExecutable: true)
         }
     }
-    #endif
 }

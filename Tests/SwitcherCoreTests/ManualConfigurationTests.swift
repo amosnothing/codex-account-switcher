@@ -74,12 +74,10 @@ struct ManualConfigurationTests {
         #expect(try CredentialIdentity.decode(auth)?.matches(profile) == true)
         let metadata = try String(contentsOf: fixture.root.appending(path: "store/accounts.json"), encoding: .utf8)
         #expect(!metadata.contains("fixture-secret"))
-        #if !os(Windows)
             let permissions =
                 try FileManager.default.attributesOfItem(atPath: home.appending(path: "auth.json").path)[
                     .posixPermissions] as? NSNumber
             #expect(permissions?.intValue == 0o600)
-        #endif
     }
 
     @Test func switchesBetweenManualAndBrowserAccountsAndRestoresSettings() async throws {

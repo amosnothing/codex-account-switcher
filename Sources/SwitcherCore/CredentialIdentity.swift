@@ -1,7 +1,4 @@
 import Foundation
-#if os(Windows)
-import SwitcherPlatform
-#endif
 
 // Identity metadata labels a local login; Codex still authenticates with the service.
 public struct CredentialIdentity: CodexIdentityReading {
@@ -18,9 +15,6 @@ public struct CredentialIdentity: CodexIdentityReading {
     static func read(from home: URL) throws -> AccountIdentity? {
         let url = home.appending(path: "auth.json")
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        #if os(Windows)
-        guard switcher_check_path(url.path) == 0 else { throw CodexClientError.identityUnavailable }
-        #endif
         return try decode(Data(contentsOf: url))
     }
 
