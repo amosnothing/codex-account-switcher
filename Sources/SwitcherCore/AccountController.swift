@@ -342,18 +342,39 @@ open class AccountController {
         await start()
         guard !Task.isCancelled, isBackgroundUsageRefreshEnabled, backgroundPollGeneration == generation else { return }
         refreshWeeklyUsage()
+        scheduleBackgroundUsageRefresh()
+    }
+
+    // Query the server just after either quota window resets. Stale server data
+    // gets a bounded retry rather than spinning or inventing a local percentage.
+    static func nextUsageRefreshDelay(
+        usages: [WeeklyUsage], now: Date, interval: Duration
+    ) -> Duration {
+        let resetDelay = usages.flatMap { usage in
+            [usage.resetsAt, usage.fiveHourResetsAt].compactMap { $0 }
+        }.map { date -> Duration in
+            let delay = date.timeIntervalSince(now) + 2
+            return .seconds(delay > 0 ? delay : 30)
+        }.min()
+        return min(interval, resetDelay ?? interval)
+    }
+
+    private func scheduleBackgroundUsageRefresh() {
+        backgroundPollTask?.cancel()
+        guard isBackgroundUsageRefreshEnabled else { return }
+        let delay = Self.nextUsageRefreshDelay(
+            usages: accounts.filter { !$0.isManualConfiguration }.compactMap {
+                usageStates[$0.id]?.displayedUsage
+            },
+            now: Date(), interval: backgroundUsageRefreshInterval
+        )
         backgroundPollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: interval)
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled, let self,
-                      self.isBackgroundUsageRefreshEnabled,
-                      self.backgroundPollGeneration == generation else { return }
-                self.refreshWeeklyUsage()
-            }
+            do { try await Task.sleep(for: delay) }
+            catch { return }
+            guard !Task.isCancelled, let self, self.isBackgroundUsageRefreshEnabled else { return }
+            self.refreshWeeklyUsage()
+            // Also retry when an account operation prevented starting a read.
+            self.scheduleBackgroundUsageRefresh()
         }
     }
 
@@ -915,6 +936,7 @@ open class AccountController {
     }
 
     private func completeRefreshCycle() {
+        scheduleBackgroundUsageRefresh()
         let pendingReset = hasPendingResetCheck
         hasPendingResetCheck = false
         guard isBackgroundUsageRefreshEnabled, settings.autoResetEnabled else { return }

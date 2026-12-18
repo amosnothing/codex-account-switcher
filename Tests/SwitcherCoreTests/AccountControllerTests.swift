@@ -4,6 +4,19 @@ import Testing
 
 @MainActor
 struct AccountControllerTests {
+    @Test func usageRefreshTargetsBothResetWindowsAndBoundsStaleRetries() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let weekly = WeeklyUsage(remainingPercent: 54, resetsAt: now.addingTimeInterval(600),
+                                 fiveHourRemainingPercent: 0, fiveHourResetsAt: now.addingTimeInterval(10))
+        #expect(AccountController.nextUsageRefreshDelay(usages: [weekly], now: now, interval: .seconds(300)) == .seconds(12))
+        let stale = WeeklyUsage(remainingPercent: 0, resetsAt: now.addingTimeInterval(-10))
+        #expect(AccountController.nextUsageRefreshDelay(usages: [stale], now: now, interval: .seconds(300)) == .seconds(30))
+        let soon = WeeklyUsage(remainingPercent: 20, resetsAt: now.addingTimeInterval(5))
+        #expect(AccountController.nextUsageRefreshDelay(usages: [weekly, soon], now: now, interval: .seconds(300)) == .seconds(7))
+        #expect(AccountController.nextUsageRefreshDelay(usages: [weekly], now: now, interval: .seconds(3)) == .seconds(3))
+        #expect(AccountController.nextUsageRefreshDelay(usages: [], now: now, interval: .seconds(300)) == .seconds(300))
+    }
+
     @Test func movingAnAccountUpdatesTheListAndPersistsItsOrder() async throws {
         let fixture = try ControllerFixture()
         defer { fixture.clean() }
